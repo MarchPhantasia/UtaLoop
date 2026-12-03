@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build macOS (${{ matrix.arch }})
@@ -34,7 +38,16 @@ jobs:
             tests/macos/DesktopUpdatesTests.swift -o "$RUNNER_TEMP/utaloop-update-tests"
           "$RUNNER_TEMP/utaloop-update-tests"
       - name: Build the app
-        run: node macos/build.mjs
+        run: |
+          if node macos/build.mjs 2>&1 | tee "$RUNNER_TEMP/utaloop-build.log"; then
+            exit 0
+          fi
+          message="$(tail -25 "$RUNNER_TEMP/utaloop-build.log")"
+          message="${message//%/%25}"
+          message="${message//$'\r'/%0D}"
+          message="${message//$'\n'/%0A}"
+          printf '::error title=macOS build failed::%s\n' "$message"
+          exit 1
       - name: Verify version and local services
         env:
           ARCH: ${{ matrix.arch }}
