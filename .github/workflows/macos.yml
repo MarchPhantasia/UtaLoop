@@ -72,7 +72,7 @@ jobs:
           }
           trap cleanup EXIT
           base=http://127.0.0.1:38596
-          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 3 \
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors --max-time 3 \
             "$base/api/health" -o "$RUNNER_TEMP/utaloop-health.json"
           python3 -c 'import json, sys; data = json.load(open(sys.argv[1])); assert any(x["code"] == "ja" and x["ready"] for x in data["languages"])' \
             "$RUNNER_TEMP/utaloop-health.json"

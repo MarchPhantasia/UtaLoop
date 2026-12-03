@@ -39,9 +39,12 @@ def watch_parent(pid: int) -> None:
 def site_server(listener: socket.socket, root: Path, music_port: int, token: str,
                 dictionary: str | None) -> BoundedHTTPServer:
     address = listener.getsockname()
-    if (listener.family != socket.AF_INET or address[0] != "127.0.0.1"
-            or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)):
-        raise ValueError("UtaLoop requires a listening IPv4 loopback socket")
+    if (listener.family != socket.AF_INET or address[0] != "127.0.0.1" or not address[1]
+            or listener.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE) != socket.SOCK_STREAM):
+        raise ValueError("UtaLoop requires a bound IPv4 loopback stream socket")
+    # Darwin does not expose SO_ACCEPTCONN through getsockopt. Reassert listen
+    # on the inherited descriptor without releasing or rebinding the address.
+    listener.listen(BoundedHTTPServer.max_connections)
 
     class DesktopHandler(RangeHandler):
         api = Api(dictionary)
