@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -47,6 +48,29 @@ HAS_JA = _ready("ja")
 HAS_EN = _ready("en")
 needs_ja = unittest.skipUnless(HAS_JA, "需要 fugashi + UniDic 词典")
 needs_en = unittest.skipUnless(HAS_EN, "需要 spaCy + en_core_web_sm")
+
+
+class DesktopListenerTest(unittest.TestCase):
+    def test_adopts_a_prebound_listener_and_serves_byte_ranges(self):
+        with tempfile.TemporaryDirectory() as assets, socket.socket() as owner:
+            Path(assets, "test.wav").write_bytes(b"RIFF audio")
+            owner.bind(("127.0.0.1", 0))
+            owner.listen(4)
+            address = owner.getsockname()
+            handler = partial(RangeHandler, directory=assets)
+            with BoundedHTTPServer(address, handler, listener=owner.dup()) as server:
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+                try:
+                    url = f"http://127.0.0.1:{address[1]}/test.wav"
+                    request = urllib.request.Request(url, headers={"Range": "bytes=0-3"})
+                    with urllib.request.urlopen(request, timeout=3) as response:
+                        self.assertEqual(response.status, 206)
+                        self.assertEqual(response.read(), b"RIFF")
+                finally:
+                    server.shutdown()
+                    thread.join()
+            self.assertEqual(owner.getsockname(), address)
 
 #: 词级时间戳格式 (whisper 风格) —— 日语
 JA_WORD_JSON = {

@@ -22,13 +22,12 @@ function remove(file) {
   try { fs.unlinkSync(file); return true; } catch (error) { return error.code === 'ENOENT'; }
 }
 
-function openCache(directory, now) {
+function openCache(directory, prefs, now) {
   ownDirectory(path.dirname(directory));
   ownDirectory(directory);
   const probe = path.join(directory, 'uta-' + '0'.repeat(64) + '-' + randomBytes(8).toString('hex') + '.part');
   fs.writeFileSync(probe, '', { flag: 'wx' });
   if (!remove(probe)) throw Error('歌曲缓存目录不可写');
-  const prefs = path.join(path.dirname(directory), 'song-cache.json');
   let limitMiB = defaultLimit, generation = 0;
   try {
     const data = JSON.parse(fs.readFileSync(prefs, 'utf8'));
@@ -191,7 +190,7 @@ function openCache(directory, now) {
     try {
       fs.writeFileSync(temporary, JSON.stringify({ limitMiB: value }), { flag: 'wx' });
       fs.renameSync(temporary, prefs);
-    } catch { throw Error('无法保存歌曲缓存设置，请检查安装目录的写入权限'); }
+    } catch { throw Error('无法保存歌曲缓存设置，请检查缓存设置目录的写入权限'); }
     finally { remove(temporary); }
     const reduced = value < limitMiB;
     limitMiB = value;
@@ -211,6 +210,19 @@ function openCache(directory, now) {
 function providerAudio(url) {
   return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.port
     && (url.hostname === 'music.126.net' || url.hostname.endsWith('.music.126.net'));
+}
+
+async function fetchProviderAudio(fetchSource, url, request, followRedirects) {
+  for (let hop = 0; ; hop++) {
+    const response = await fetchSource(url, request);
+    const location = response.headers.get('location');
+    if (!followRedirects || !location || hop === 3 || ![301, 302, 303, 307, 308].includes(response.status)) {
+      return response;
+    }
+    await response.body?.cancel().catch(() => {});
+    url = new URL(location, url);
+    if (!providerAudio(url)) throw Error('音源重定向地址无效');
+  }
 }
 
 function mediaFormat(response, url) {
@@ -241,27 +253,33 @@ async function serveFile(req, res, item) {
   else await pipeline(fs.createReadStream(item.file, { start, end }), res);
 }
 
-function createDesktopAudio(installPath, { fetchSource = fetch, now = Date.now } = {}) {
-  if (!path.isAbsolute(installPath)) throw Error('歌曲缓存需要绝对安装路径');
-  const directory = path.join(fs.realpathSync(installPath), 'cache', 'audio');
+function createDesktopAudio(installPath, {
+  directory, prefs, keepSameOrigin = false, fetchSource = fetch, now = Date.now,
+} = {}) {
+  if (directory === undefined) {
+    if (!path.isAbsolute(installPath)) throw Error('歌曲缓存需要绝对安装路径');
+    directory = path.join(fs.realpathSync(installPath), 'cache', 'audio');
+  }
+  prefs ??= path.join(path.dirname(directory), 'song-cache.json');
+  if (!path.isAbsolute(directory) || !path.isAbsolute(prefs)) throw Error('歌曲缓存需要绝对路径');
   let store;
   const tickets = new Map();
   const getStore = () => {
     if (store !== undefined) return store;
-    try { store = openCache(directory, now); } catch { store = null; }
+    try { store = openCache(directory, prefs, now); } catch { store = null; }
     return store;
   };
 
   function issue(url, song, level, digest, sessionKey) {
     if (!providerAudio(url)) return url.href;
     const audio = getStore();
-    if (!audio?.enabled) return url.href;
+    if (!audio?.enabled && !keepSameOrigin) return url.href;
     for (const [token, ticket] of tickets) if (ticket.expires <= now()) tickets.delete(token);
     while (tickets.size >= 512) tickets.delete(tickets.keys().next().value);
     const token = randomBytes(18).toString('hex');
     const identity = typeof digest === 'string' && /^[a-f0-9]{32}$/i.test(digest) ? digest.toLowerCase() : url.origin + url.pathname;
     const key = createHash('sha256').update(JSON.stringify([song, level, identity])).digest('hex');
-    tickets.set(token, { key, url, sessionKey, generation: audio.generation, expires: now() + 60 * 60_000 });
+    tickets.set(token, { key, url, sessionKey, generation: audio?.generation, expires: now() + 60 * 60_000 });
     return '/music/media/' + token;
   }
 
@@ -269,7 +287,7 @@ function createDesktopAudio(installPath, { fetchSource = fetch, now = Date.now }
     const ticket = tickets.get(token);
     if (!ticket || ticket.expires <= now() || ticket.sessionKey !== sessionKey) { res.writeHead(404).end(); return; }
     const storage = getStore();
-    const hit = storage.take(ticket.key);
+    const hit = storage?.take(ticket.key);
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (hit) {
@@ -281,7 +299,9 @@ function createDesktopAudio(installPath, { fetchSource = fetch, now = Date.now }
     const request = { method: req.method, redirect: 'manual', signal: abort.signal,
       headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } };
     let upstream;
-    try { upstream = await fetchSource(ticket.url, request); } catch { /* Normal streaming remains available. */ }
+    try {
+      upstream = await fetchProviderAudio(fetchSource, ticket.url, request, keepSameOrigin);
+    } catch { /* A failed upstream can still be retried by the player. */ }
     if (upstream?.status === 416) {
       const range = upstream.headers.get('content-range');
       await upstream.body?.cancel().catch(() => {});
@@ -293,7 +313,10 @@ function createDesktopAudio(installPath, { fetchSource = fetch, now = Date.now }
     const encoding = upstream?.headers.get('content-encoding')?.toLowerCase();
     if (!upstream || ![200, 206].includes(upstream.status) || !format || (encoding && encoding !== 'identity')) {
       await upstream?.body?.cancel().catch(() => {});
-      if (!res.destroyed) res.writeHead(302, { Location: ticket.url.href, 'Content-Length': 0 }).end();
+      if (!res.destroyed) {
+        if (keepSameOrigin) res.writeHead(502, { 'Content-Length': 0 }).end();
+        else res.writeHead(302, { Location: ticket.url.href, 'Content-Length': 0 }).end();
+      }
       return;
     }
     const headers = { 'content-type': formats[format] };
@@ -306,7 +329,7 @@ function createDesktopAudio(installPath, { fetchSource = fetch, now = Date.now }
     const size = Number(headers['content-length']);
     const whole = upstream.status === 200 || (upstream.status === 206
       && headers['content-range'] === `bytes 0-${size - 1}/${size}`);
-    const write = whole ? storage.begin(ticket.key, size, format, ticket.generation) : null;
+    const write = whole ? storage?.begin(ticket.key, size, format, ticket.generation) : null;
     const body = Readable.fromWeb(upstream.body);
     if (!write) { await pipeline(body, res); return; }
     try {

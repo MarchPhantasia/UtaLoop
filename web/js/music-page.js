@@ -660,7 +660,7 @@ async function updateSongCache(action = 'cache-info', limitMiB) {
     $('song-cache-form').hidden = !data.available;
     $('song-cache-size').textContent = data.available ? fmtSize(data.usedBytes) + ' 已用' : '';
     if (!data.available) {
-      message.textContent = '歌曲缓存不可用。请检查安装目录的写入权限。';
+      message.textContent = '歌曲缓存不可用。请检查缓存目录的写入权限。';
       return;
     }
     if (change || !$('song-cache-limit').value) $('song-cache-limit').value = String(data.limitMiB);

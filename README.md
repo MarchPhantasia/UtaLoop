@@ -62,6 +62,7 @@ uv run --no-project --python 3.12 --with fugashi==1.5.2 --with unidic-lite==1.0.
 | [pipeline](pipeline) | 本地网页服务、字幕分析、日语词典与 AI 接口转发 |
 | [services/netease](services/netease) | 本机网易云音乐接口、登录保存与歌曲缓存 |
 | [windows](windows) | Windows 启动器、构建脚本与安装程序 |
+| [macos](macos) | macOS 启动器、本机服务与应用打包脚本 |
 | [mobile](mobile) | Capacitor 移动端开发代码 |
 
 运行 `npm ci` 和 `npm test` 可检查前端和音乐服务。Windows 版本号定义在 [windows/version.txt](windows/version.txt)，在 PowerShell 中运行下列命令会生成完整包到 `dist/windows`。
@@ -69,6 +70,8 @@ uv run --no-project --python 3.12 --with fugashi==1.5.2 --with unidic-lite==1.0.
 ```powershell
 .\windows\build.ps1
 ```
+
+在 macOS 14 或更新版本上，准备 Xcode 或 Command Line Tools 和本机架构的 Node.js，再在项目根目录运行 `node macos/build.mjs`。应用生成在 `dist/macos/arm64` 或 `dist/macos/x86_64`，本机音乐服务和日语词典随包提供。运行和发行步骤见 [macOS 开发与发行](AGENTS.md#macos-开发与发行)。
 
 若只部署网页和分析服务，可复制 `.env.docker.example` 为 `.env.docker`，设置 `LINGUA_API_TOKEN`，运行 `docker compose --env-file .env.docker up -d --build --wait` 构建本地镜像。Docker 将宿主机端口固定绑定在 `127.0.0.1`，跨设备访问时请在同一主机上通过 HTTPS 反向代理转发。网易云曲库使用单独的本机音乐服务。Android 和 iOS 代码目前供开发使用。
 

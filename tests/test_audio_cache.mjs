@@ -45,10 +45,10 @@ async function withCache(t) {
     if (!/^utaloop-audio-cache-[^\\/]+$/.test(relative)) throw Error('Unexpected test directory');
     fs.rmSync(root, { recursive: true, force: true });
   });
-  async function restart(enabled = true) {
+  async function restart(enabled = true, locations = {}) {
     await stop();
     const now = () => clock;
-    const desktop = enabled ? cacheModule.createDesktopAudio(install, { fetchSource, now }) : null;
+    const desktop = enabled ? cacheModule.createDesktopAudio(install, { fetchSource, now, ...locations }) : null;
     server = serverModule.createMusicServer(api, sessionModule.sessionStore(privateDir), now, desktop);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -134,6 +134,35 @@ test('reducing the limit trims existing songs and a single oversized song still 
   const off = await h.post('cache-limit', { limitMiB: 0 });
   assert.equal(off.usedBytes, 0);
   assert.equal(await h.issue(2), 'https://m7.music.126.net/2.mp3');
+});
+
+test('desktop proxy keeps ranged audio same-origin with a separate or disabled disk cache', async t => {
+  const h = await withCache(t);
+  const directory = path.join(h.root, 'songs', 'audio');
+  const prefsDir = path.join(h.root, 'preferences');
+  fs.mkdirSync(prefsDir);
+  const prefs = path.join(prefsDir, 'song-cache.json');
+  const locations = { directory, prefs, keepSameOrigin: true };
+  await h.restart(true, locations);
+  assert.equal((await h.info()).directory, directory);
+  await h.post('cache-limit', { limitMiB: 0 });
+  assert.equal(JSON.parse(fs.readFileSync(prefs, 'utf8')).limitMiB, 0);
+  await h.restart(true, locations);
+  assert.equal((await h.info()).limitMiB, 0);
+  h.media.set('1', () => Response.redirect('https://m8.music.126.net/2.mp3'));
+  h.media.set('2', request => {
+    assert.equal(request.headers.Range, 'bytes=0-1');
+    return new Response(Uint8Array.of(1, 2), { status: 206, headers: {
+      'Content-Type': 'audio/mpeg', 'Content-Length': '2', 'Content-Range': 'bytes 0-1/4',
+    } });
+  });
+  assert.deepEqual(await h.read(1, { Range: 'bytes=0-1' }), Buffer.from([1, 2]));
+  assert.equal((await h.info()).usedBytes, 0);
+  h.media.set('1', () => Response.redirect('https://example.invalid/2.mp3'));
+  const rejected = await h.get(await h.issue(1));
+  assert.equal(rejected.status, 502);
+  assert.equal(rejected.headers.get('Location'), null);
+  assert.deepEqual(h.upstreamCalls, ['1', '2', '1']);
 });
 
 test('partial ranges are not cached, and clearing an in-progress download leaves the playback stream intact', async t => {

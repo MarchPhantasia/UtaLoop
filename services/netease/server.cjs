@@ -386,13 +386,17 @@ function desktopServices() {
   if (!installPath) return {};
   const fs = require('node:fs'), path = require('node:path');
   const privatePath = process.env.UTALOOP_DESKTOP_PRIVATE;
+  const cachePath = process.env.UTALOOP_DESKTOP_CACHE;
   if (!path.isAbsolute(installPath) || !privatePath || !path.isAbsolute(privatePath)) {
-    throw Error('桌面模式需要安装目录和 Windows 文档下的凭证目录');
+    throw Error('桌面模式需要绝对的安装路径和凭证目录');
   }
   const install = fs.realpathSync(installPath);
   const relative = path.relative(install, fs.existsSync(privatePath) ? fs.realpathSync(privatePath) : path.resolve(privatePath));
   if (!relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))) {
     throw Error('凭证目录需要独立于安装目录');
   }
-  return { desktopVault: sessionStore(path.join(privatePath, 'sessions')), desktopAudio: createDesktopAudio(install) };
+  const locations = cachePath
+    ? { directory: cachePath, prefs: path.join(privatePath, 'song-cache.json'), keepSameOrigin: true }
+    : undefined;
+  return { desktopVault: sessionStore(path.join(privatePath, 'sessions')), desktopAudio: createDesktopAudio(install, locations) };
 }

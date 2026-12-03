@@ -51,9 +51,12 @@ for _ext, _mime in {
 class BoundedHTTPServer(ThreadingHTTPServer):
     max_connections = 32
 
-    def __init__(self, server_address, handler):
+    def __init__(self, server_address, handler, *, listener=None):
         self._connections = BoundedSemaphore(self.max_connections)
-        super().__init__(server_address, handler)
+        super().__init__(server_address, handler, bind_and_activate=listener is None)
+        if listener is not None:
+            self.socket.close()
+            self.socket = listener
 
     def process_request(self, request, client_address):
         if not self._connections.acquire(blocking=False):
