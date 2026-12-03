@@ -185,7 +185,7 @@ async function build(app, temporary) {
   bundleIcon(assets, temporary);
   run('/usr/bin/xcrun', ['--sdk', 'macosx', 'swiftc', '-swift-version', '5', '-O', '-parse-as-library',
     '-target', architecture + '-apple-macos14.0', '-framework', 'AppKit', '-framework', 'WebKit', '-framework', 'Security',
-    join(macos, 'App.swift'), join(macos, 'DesktopServices.swift'), '-o', executable]);
+    join(macos, 'App.swift'), join(macos, 'DesktopServices.swift'), join(macos, 'DesktopUpdates.swift'), '-o', executable]);
 
   const identity = values.identity || '-';
   const signing = values.identity ? ['--options', 'runtime', '--timestamp'] : [];

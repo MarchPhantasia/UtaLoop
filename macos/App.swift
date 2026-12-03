@@ -3,11 +3,12 @@ import WebKit
 
 @main
 @MainActor
-final class UtaLoopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class UtaLoopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var browser: WKWebView?
     private var services: DesktopServices?
     private var startup: Task<Void, Never>?
+    private var checkingUpdates = false
     private var downloads: [ObjectIdentifier: PendingDownload] = [:]
     private let status = NSTextField(wrappingLabelWithString: "")
     private lazy var retry = NSButton(title: "重试", target: self, action: #selector(start))
@@ -53,6 +54,17 @@ final class UtaLoopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
                 let configuration = WKWebViewConfiguration()
                 configuration.websiteDataStore = .default()
                 configuration.mediaTypesRequiringUserActionForPlayback = []
+                let version = DesktopUpdates.installedVersion ?? "未知"
+                let encodedVersion = String(decoding: try JSONEncoder().encode(version), as: UTF8.self)
+                configuration.userContentController.addUserScript(WKUserScript(source: """
+                    if (location.origin === 'http://127.0.0.1:38596') {
+                        window.UtaLoopDesktop = Object.freeze({
+                            version: \(encodedVersion),
+                            checkUpdates: () => window.webkit.messageHandlers.utaloopUpdates.postMessage(null)
+                        });
+                    }
+                    """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                configuration.userContentController.add(self, name: "utaloopUpdates")
                 let view = WKWebView(frame: .zero, configuration: configuration)
                 view.navigationDelegate = self
                 view.uiDelegate = self
@@ -75,6 +87,7 @@ final class UtaLoopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         startup = nil
         browser?.navigationDelegate = nil
         browser?.uiDelegate = nil
+        browser?.configuration.userContentController.removeScriptMessageHandler(forName: "utaloopUpdates")
         browser?.stopLoading()
         if browser != nil { window.contentView = NSView() }
         browser = nil
@@ -109,6 +122,12 @@ final class UtaLoopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         let origin = DesktopServices.origin
         return url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
             && url.user == nil && url.password == nil
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "utaloopUpdates", let view = message.webView, view === browser,
+              message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, isAppURL(url) else { return }
+        checkForUpdates()
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -210,9 +229,64 @@ final class UtaLoopApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         alert.beginSheetModal(for: window, completionHandler: nil)
     }
 
+    @objc private func checkForUpdates() {
+        guard !checkingUpdates, window.attachedSheet == nil else { return }
+        let defaults = UserDefaults.standard
+        let source = NSTextField(frame: NSRect(x: 0, y: 0, width: 350, height: 24))
+        source.stringValue = defaults.string(forKey: DesktopUpdates.sourcePreference) ?? ""
+        source.placeholderString = "https://updates.example.com/macos.json"
+        let alert = NSAlert()
+        alert.messageText = "检查更新"
+        alert.informativeText = "当前版本：\(DesktopUpdates.installedVersion ?? "未知")。可填写受信任的 HTTPS 更新源，留空时使用 GitHub。"
+        alert.accessoryView = source
+        alert.addButton(withTitle: "检查更新")
+        alert.addButton(withTitle: "取消")
+        alert.beginSheetModal(for: window) { [weak self] result in
+            guard let self, result == .alertFirstButtonReturn else { return }
+            let address = source.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let mirror = DesktopUpdates.httpsURL(address)
+            guard address.isEmpty || mirror != nil else {
+                self.showUpdateResult("更新源地址无效", detail: "请输入完整的 HTTPS 清单地址。")
+                return
+            }
+            defaults.set(address, forKey: DesktopUpdates.sourcePreference)
+            self.checkingUpdates = true
+            Task {
+                defer { self.checkingUpdates = false }
+                do {
+                    if let release = try await DesktopUpdates.check(mirror: mirror) {
+                        self.showUpdateResult("发现新版本 \(release.version)",
+                                              detail: "在浏览器中打开下载地址。下载后请按 macOS 提示安装。",
+                                              download: release.download)
+                    } else {
+                        self.showUpdateResult("没有可用更新", detail: "当前来源没有适用于此 Mac 的更新版本。")
+                    }
+                } catch {
+                    let hint = mirror == nil ? "\n如果 GitHub 无法访问，可填写受信任的 HTTPS 更新源后重试。" : ""
+                    self.showUpdateResult("检查更新失败", detail: error.localizedDescription + hint)
+                }
+            }
+        }
+    }
+
+    private func showUpdateResult(_ title: String, detail: String, download: URL? = nil) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        if download != nil { alert.addButton(withTitle: "打开下载地址") }
+        alert.addButton(withTitle: "关闭")
+        alert.beginSheetModal(for: window) { result in
+            if result == .alertFirstButtonReturn, let download { NSWorkspace.shared.open(download) }
+        }
+    }
+
     private func installMenu() {
         let bar = NSMenu()
         let app = NSMenu(title: "UtaLoop")
+        app.addItem(withTitle: "关于 UtaLoop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let updates = app.addItem(withTitle: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updates.target = self
+        app.addItem(.separator())
         app.addItem(withTitle: "隐藏 UtaLoop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(.separator())
         app.addItem(withTitle: "退出 UtaLoop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

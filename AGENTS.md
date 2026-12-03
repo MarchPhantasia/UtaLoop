@@ -103,3 +103,17 @@ node macos/build.mjs --identity "Developer ID Application: YOUR NAME (TEAMID)" -
 ```
 
 脚本在应用旁生成对应架构的 DMG 和 SHA-256 文件。用下载后的候选包验证 Finder 启动、覆盖安装、登录续用和 OBS 采集。Apple Silicon 和 Intel 分别记录验收结果。测试通过的文件上传到与构建源码对应的 GitHub Release。
+
+### 检查更新
+
+应用菜单和网页设置的「检查更新」读取安装包版本，只比较适用于当前架构的正式发行包。GitHub 无法访问时，可在检查窗口填写可信站点上的 HTTPS 清单地址。该站点也应托管对应的已签名、公证 DMG，使查询和下载都能直接完成。安装仍由用户确认。清单格式如下，未提供的架构不会提示更新。
+
+```json
+{
+  "version": "0.1.1",
+  "downloads": {
+    "arm64": "https://updates.example.com/UtaLoop-0.1.1-macos-arm64.dmg",
+    "x86_64": "https://updates.example.com/UtaLoop-0.1.1-macos-x86_64.dmg"
+  }
+}
+```

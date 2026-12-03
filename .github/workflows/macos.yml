@@ -1,0 +1,67 @@
+name: macOS build
+
+on:
+  push:
+    branches: [codex/macos-preview-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test update selection
+        run: |
+          swiftc -swift-version 5 macos/DesktopUpdates.swift macos/DesktopServices.swift \
+            tests/macos/DesktopUpdatesTests.swift -o "$RUNNER_TEMP/utaloop-update-tests"
+          "$RUNNER_TEMP/utaloop-update-tests"
+      - name: Build the app
+        run: node macos/build.mjs
+      - name: Verify version and local services
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          app="dist/macos/$ARCH/UtaLoop.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(cat macos/version.txt)"
+          "$app/Contents/MacOS/UtaLoop" >"$RUNNER_TEMP/utaloop.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; cat "$RUNNER_TEMP/utaloop.log"' EXIT
+          base=http://127.0.0.1:38596
+          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-connrefused --max-time 3 \
+            "$base/api/health" -o "$RUNNER_TEMP/utaloop-health.json"
+          python3 -c 'import json, sys; data = json.load(open(sys.argv[1])); assert any(x["code"] == "ja" and x["ready"] for x in data["languages"])' \
+            "$RUNNER_TEMP/utaloop-health.json"
+          test "$(curl --fail --silent --show-error --max-time 5 "$base/music/account" \
+            -H "Origin: $base" -H 'Content-Type: application/json' --data '{}')" = '{"data":null}'
+      - name: Archive the ad-hoc signed app
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version="$(cat macos/version.txt)"
+          ditto -c -k --sequesterRsrc --keepParent "dist/macos/$ARCH/UtaLoop.app" "UtaLoop-$version-macOS-$ARCH.zip"
+          shasum -a 256 "UtaLoop-$version-macOS-$ARCH.zip" > "UtaLoop-$version-macOS-$ARCH.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UtaLoop-macOS-${{ matrix.arch }}
+          path: |
+            UtaLoop-*-macOS-${{ matrix.arch }}.zip
+            UtaLoop-*-macOS-${{ matrix.arch }}.zip.sha256
+          if-no-files-found: error
