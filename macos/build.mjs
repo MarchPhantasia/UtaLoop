@@ -160,6 +160,7 @@ async function build(app, temporary) {
   const fuga = join(site, 'fugashi');
   const mecab = join(frameworks, 'libmecab.2.dylib');
   renameSync(join(fuga, '.dylibs', 'libmecab.2.dylib'), mecab);
+  run('/usr/bin/xcrun', ['install_name_tool', '-id', '@rpath/libmecab.2.dylib', mecab]);
   const fugashi = join(fuga, 'fugashi.cpython-312-darwin.so');
   run('/usr/bin/xcrun', ['install_name_tool', '-change', '@loader_path/.dylibs/libmecab.2.dylib',
     '@rpath/libmecab.2.dylib', fugashi]);
