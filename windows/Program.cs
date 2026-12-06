@@ -41,6 +41,9 @@ internal static class Program
 
 internal sealed class DesktopWindow : Form
 {
+    private const string UpdatePath = "/desktop/check-for-updates";
+    private static readonly string WindowsVersion = Version.TryParse(Application.ProductVersion, out var version)
+        && version.Build >= 0 ? version.ToString(3) : "未知";
     private readonly WebView2 browser = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly Label status = new()
     {
@@ -50,9 +53,12 @@ internal sealed class DesktopWindow : Form
         Padding = new Padding(28),
     };
     private readonly CancellationTokenSource closing = new();
+    private readonly string updatePreference;
+    private UpdateWindow? updateWindow;
 
     public DesktopWindow(DesktopServices services, string profile)
     {
+        updatePreference = Path.Combine(Path.GetDirectoryName(profile)!, "windows-update-source.txt");
         Text = "UtaLoop";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
@@ -74,7 +80,7 @@ internal sealed class DesktopWindow : Form
                 await browser.EnsureCoreWebView2Async(environment);
                 await services.StartAsync(closing.Token);
                 if (IsDisposed) return;
-                ConfigureBrowser();
+                await ConfigureBrowserAsync();
                 browser.Visible = true;
                 status.Visible = false;
                 browser.Source = DesktopServices.Origin;
@@ -99,7 +105,7 @@ internal sealed class DesktopWindow : Form
         };
     }
 
-    private void ConfigureBrowser()
+    private async Task ConfigureBrowserAsync()
     {
         var web = browser.CoreWebView2;
         web.Settings.AreHostObjectsAllowed = false;
@@ -107,6 +113,12 @@ internal sealed class DesktopWindow : Form
         web.Settings.AreDevToolsEnabled = false;
         web.NavigationStarting += (_, request) =>
         {
+            if (request.Uri == new Uri(DesktopServices.Origin, UpdatePath).AbsoluteUri)
+            {
+                request.Cancel = true;
+                if (request.IsUserInitiated && IsAppUrl(web.Source)) BeginInvoke((Action)ShowUpdates);
+                return;
+            }
             if (IsAppUrl(request.Uri)) return;
             request.Cancel = true;
             if (request.IsUserInitiated) OpenExternal(request.Uri);
@@ -118,6 +130,20 @@ internal sealed class DesktopWindow : Form
             if (IsAppUrl(request.Uri)) web.Navigate(request.Uri);
             else OpenExternal(request.Uri);
         };
+        await web.AddScriptToExecuteOnDocumentCreatedAsync($$"""
+            if (window === window.top && location.origin === '{{DesktopServices.Origin.GetLeftPart(UriPartial.Authority)}}') {
+                window.UtaLoopWindows = Object.freeze({ version: '{{WindowsVersion}}', updatePath: '{{UpdatePath}}' });
+            }
+            """);
+    }
+
+    private void ShowUpdates()
+    {
+        if (IsDisposed || updateWindow is not null) return;
+        using var dialog = new UpdateWindow(WindowsVersion, updatePreference, OpenExternal);
+        updateWindow = dialog;
+        try { dialog.ShowDialog(this); }
+        finally { updateWindow = null; }
     }
 
     private static bool IsAppUrl(string url) =>

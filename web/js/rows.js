@@ -137,9 +137,10 @@ export function stepRow(label, hint, get, set, { min = 0, max = 100, step = 1, u
 }
 
 /** 跳转行: 标题 + 副标题 + 右侧值 + 尖角. */
-export function navRow(label, hint, { value = '', onPick, danger = false } = {}) {
-  const row = el('button', 'row row-nav' + (danger ? ' is-danger' : ''));
-  row.type = 'button';
+export function navRow(label, hint, { value = '', onPick, href, danger = false } = {}) {
+  const row = el(href ? 'a' : 'button', 'row row-nav' + (danger ? ' is-danger' : ''));
+  if (href) row.href = href;
+  else row.type = 'button';
   row.append(labelBox(label, hint));
   const right = el('div', 'row-right');
   const val = el('span', 'row-v', value);

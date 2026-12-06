@@ -588,6 +588,7 @@ function paintSettings() {
   box.textContent = '';
   const svc = infoRow('分析后端', '检测中…');
   const ver = infoRow('后端版本', '—');
+  const windows = globalThis.window?.UtaLoopWindows;
   missingFilesRow = navRow('补充文件', '', {
     value: missingCountLabel(),
     onPick: () => openMissingFiles({ onUpdate: refresh, onClose: () => { refresh(); paintSettings(); } }),
@@ -620,12 +621,14 @@ function paintSettings() {
       switchRow('实验性功能', '启用音频提取与语音转录工作台',
         () => experimentsEnabled(), (v) => setConfig({ experimental: v })),
       svc,
+      ...(windows ? [infoRow('Windows 应用版本', windows.version)] : []),
       infoRow('前端版本', FRONTEND_VERSION),
       ver,
       infoRow('数据存储', isDegraded() ? '仅本次会话' : '本地存储'),
     ),
   );
 
+  if (windows) box.append(group(navRow('检查更新', '', { href: windows.updatePath })));
   if (nativeApp()) box.append(group(
     navRow('检查更新', '', { onPick: () => nativeApp().checkUpdates() }),
     navRow('开发人员选项', '', { onPick: () => nativeApp().settings() }),

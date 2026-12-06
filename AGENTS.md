@@ -46,8 +46,9 @@ node mobile/scripts/development-cache.mjs
 
 - 桌面版固定使用 `http://127.0.0.1:38596/`。IndexedDB、设置和浏览器 Cookie 按源隔离。修改端口、WebView2 profile 位置或产品标识前，先验证旧数据的迁移。
 - 学习记录与设置位于系统「文档」下的 `UtaLoop/profile`，记住的网易云凭证位于 `UtaLoop/private/sessions`，音频缓存位于安装目录的 `cache/audio`。安装包替换的是安装目录下的 `app`。使用 `UTALOOP_DESKTOP_DATA_DIRECTORY` 可将测试 profile 与账号存储放在隔离目录，该目录须在测试安装目录之外。
-- Windows 版本号写在 [windows/version.txt](windows/version.txt)。`.\windows\build.ps1` 构建 `dist/windows/UtaLoop-<版本>-Setup-x64.exe`。`.\windows\build.ps1 -UpdateFrom '<来源版本>'` 构建只适用该版本的小更新包。`windows/runtime-lock.json` 与音乐服务依赖锁定文件决定运行组件是否可复用。
+- Windows 版本号写在 [windows/version.txt](windows/version.txt)。`.\windows\build.ps1` 构建 `dist/windows/UtaLoop-<版本>-Setup-x64.exe`，加 `-Update` 构建复用兼容运行组件的小更新包，也可用 `-UpdateFrom '<来源版本>'` 限定原版本。`windows/runtime-lock.json` 与音乐服务依赖锁定文件决定兼容性。
 - 发行前在独立安装目录和注册表项验证全新安装及覆盖升级，检查 profile、登录凭证和缓存，核对打包文件及 SHA-256。将审核后的提交和 `utaloop-v<版本>` 标签推送到 `origin`，在 GitHub Release 上传验证过的安装包并核对资产。安装包文件通过 Release 分发。
+- Windows 更新检查默认读取 UtaLoop 的正式 GitHub Release，按 Windows 安装包筛选。自托管站点可把 Release 中的 `windows-update.json` 与清单中列出的两个安装包原样放到同一个 HTTPS 目录。安装包版本和运行组件校验通过后才会提示快速更新。
 
 ## OBS 应用程序音频采集
 

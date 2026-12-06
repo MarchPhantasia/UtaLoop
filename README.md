@@ -10,7 +10,9 @@ UtaLoop 是为日语跟唱设计的本地练习工具。它面向已经熟悉五
 
 当前发布平台为 Windows x64。运行 Release 中的 `UtaLoop-<版本>-Setup-x64.exe`，首次安装时选一个有写入权限的目录，随后从开始菜单打开 UtaLoop。应用使用系统的 Microsoft Edge WebView2 Runtime 和 .NET Framework 4.8 或更新版本。日语词典和本机音乐服务随安装包提供。[查看发行版](https://github.com/MarchPhantasia/UtaLoop/releases)
 
-升级前关闭 UtaLoop，再运行新版完整安装包。安装程序会沿用原目录，继续读取学习记录、已保存的登录凭证和歌曲缓存。如果发行版还提供标注来源版本的小更新包，已安装对应版本时可用它复用现有运行组件。
+升级前关闭 UtaLoop。已安装 0.1.5、0.1.6 或 0.1.11 的用户，可直接运行 0.1.12 的 `UtaLoop-0.1.12-Update-x64.exe`。快速更新会复用本机运行组件。首次安装或运行组件不匹配时，使用完整的 `Setup-x64.exe`。覆盖安装会沿用原目录，保留学习记录、已保存的登录凭证和歌曲缓存。
+
+从 0.1.12 起，「设置 → 系统」显示 Windows 应用版本，并提供「检查更新」。若 GitHub 无法访问，可填写可信站点的 `windows-update.json` HTTPS 地址，直接从该站点检查和下载。
 
 Windows 版从 0.1.10 起默认启用 OBS 音频采集兼容设置。打开 UtaLoop，在 OBS 的「应用程序音频采集」来源属性中选中 `[UtaLoop.exe] UtaLoop`，播放歌曲后查看混音器电平。
 
