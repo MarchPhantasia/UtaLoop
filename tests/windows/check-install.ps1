@@ -80,7 +80,7 @@ function Test-Desktop($Directory, $Data, $Mode) {
     if ($Mode -eq 'verify') {
       $Window = [IntPtr]::Zero
       for ($n = 0; $n -lt 40 -and $Window -eq [IntPtr]::Zero; $n++) {
-        $Window = [UtaLoopWindows]::FindWindow($null, '检查 UtaLoop 更新')
+        $Window = [UtaLoopWindows]::FindWindow([NullString]::Value, '检查 UtaLoop 更新')
         if ($Window -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 250 }
       }
       [uint32]$Owner = 0
@@ -92,6 +92,7 @@ function Test-Desktop($Directory, $Data, $Mode) {
       if (!($Health.languages | Where-Object { $_.code -eq 'ja' -and $_.ready })) { throw 'The bundled Japanese dictionary was not ready.' }
       $Music = Invoke-RestMethod "$BaseURL/music/account" -Method Post -ContentType 'application/json' -Headers @{ Origin = $BaseURL } -Body '{}' -TimeoutSec 5
       if (!($Music.PSObject.Properties.Match('data').Count) -or $null -ne $Music.data) { throw 'The installed music bridge did not respond.' }
+      Write-Output "::notice title=Windows app verification::Version $Version is shown in settings and the native update dialog opens."
     }
   } finally {
     $Application.Refresh()

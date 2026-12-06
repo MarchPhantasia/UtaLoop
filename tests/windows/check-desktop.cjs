@@ -79,12 +79,14 @@ async function main() {
     const point = await evaluate(`(() => {
       const link = document.querySelector('#viewSet a[href="/desktop/check-for-updates"]');
       link.scrollIntoView({ block: 'center', behavior: 'instant' });
+      link.addEventListener('click', event => { window.utaloopTestUpdateClick = event.isTrusted; }, { once: true });
       const rect = link.getBoundingClientRect();
       return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     })()`);
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
-    console.log('Installed settings display the Windows version and can open the native update prompt.');
+    assert.equal(await evaluate('window.utaloopTestUpdateClick'), true, 'the user click reached the installed settings link');
+    console.log('Installed settings display the Windows version and dispatched the update click.');
   } finally {
     socket.close();
   }
