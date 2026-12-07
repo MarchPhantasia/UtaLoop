@@ -1,0 +1,105 @@
+name: macOS and Android preview
+
+on:
+  push:
+    branches: [codex/macos-android-release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-android-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PREVIEW_TAG: utaloop-macos-0.1.0-android-1.1.0
+  ANDROID_APK: UtaLoop-1.1.0-android-debug.apk
+  ANDROID_TEST_APK: UtaLoop-1.1.0-androidTest-staging.apk
+
+jobs:
+  macos:
+    uses: ./.github/workflows/macos.yml
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the signed Android preview packages
+        uses: actions/checkout@v4
+        with:
+          ref: 5e235ef6ec13933712fcab8a1e7307d82224e807
+          path: android-preview
+          persist-credentials: false
+      - name: Verify Android package checksums
+        working-directory: android-preview
+        shell: bash
+        run: |
+          printf '%s  %s\n' \
+            '0c807e14ebb7b8afd204f239c818e919c00824061c89bf9192bc360a5c4b2232' "$ANDROID_APK" \
+            '0b10d84ac90c60945d7b0392c5f37f1d364ea30deb7f078704d45f501882a0ac' "$ANDROID_TEST_APK" | sha256sum --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools build-tools;36.0.0'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the preview APK and test native playback
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash tests/android/check-preview.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-preview
+          path: android-preview/${{ env.ANDROID_APK }}
+          if-no-files-found: error
+
+  stage-release:
+    needs: [macos, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: UtaLoop-macOS-*
+          path: macos-packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-preview
+          path: android-preview
+      - name: Stage verified macOS and Android packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
+            jq -e '.isDraft and .isPrerelease'
+          mkdir verified
+          version="$(cat macos/version.txt)"
+          for arch in arm64 x86_64; do
+            file="UtaLoop-$version-macOS-$arch.zip"
+            dir="macos-packages/UtaLoop-macOS-$arch"
+            (cd "$dir" && sha256sum --check "$file.sha256")
+            cp "$dir/$file" verified/
+          done
+          cp "android-preview/$ANDROID_APK" verified/
+          (cd verified && sha256sum "UtaLoop-$version-macOS-arm64.zip" "UtaLoop-$version-macOS-x86_64.zip" "$ANDROID_APK" > SHA256SUMS.txt)
+          gh release upload "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            verified/*.zip "verified/$ANDROID_APK" verified/SHA256SUMS.txt
+          gh release edit "$PREVIEW_TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA"
