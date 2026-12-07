@@ -238,13 +238,12 @@ function showSetup(onBack = null) {
 
   const input = el('input');
   input.type = 'file';
-  //  iOS 上按扩展名过滤会把 .srt / .vtt 一起灰掉 (见 util.isIOS), 只能不给 accept,
-  //  让用户在 Files 里随便挑, 再由下面的后缀校验兜住。
-  if (!isIOS()) input.accept = SUB_EXT.map((e) => '.' + e).join(',');
+  // Mobile file providers may report subtitle extensions as generic document types.
+  if (!isIOS() && nativeApp()?.platform !== 'android') input.accept = SUB_EXT.map((e) => '.' + e).join(',');
   input.hidden = true;
   input.setAttribute('aria-label', '选择字幕文件');
   const name = el('b', 'setup-file', '选择或拖入字幕文件');
-  const fileHint = el('span', 'setup-file-hint', '支持 SRT、VTT、WebVTT、JSON');
+  const fileHint = el('span', 'setup-file-hint', '支持 LRC、SRT、VTT、WebVTT、JSON');
   const fileCopy = el('span', 'setup-file-copy');
   fileCopy.append(name, fileHint);
   const fileIcon = el('span', 'setup-file-icon');
@@ -287,7 +286,7 @@ function showSetup(onBack = null) {
   function selectFile(picked, saved = false) {
     if (!picked || busy) return;
     if (!SUB_RE.test(picked.name)) {
-      toast('请选择 SRT、VTT、WebVTT 或 JSON 字幕文件');
+      toast('请选择 LRC、SRT、VTT、WebVTT 或 JSON 字幕文件');
       return;
     }
     file = picked;
@@ -541,7 +540,7 @@ async function load(id, forceSetup) {
   audio = isVideo ? $('video') : $('audio');
   if (!record.musicId && audio === $('audio') && nativeApp()?.audioPlayer) {
     const { NativeAudio } = await import('./native-audio.js');
-    audio = new NativeAudio(nativeApp().audioPlayer);
+    audio = new NativeAudio(nativeApp().audioPlayer, { pitchShift: nativeApp().nativeAudioPitch });
   }
   if (isVideo && nativeApp()?.nativeVideoAudio) {
     const { NativeVideo } = await import('./native-video.js');
@@ -568,12 +567,13 @@ async function load(id, forceSetup) {
   }
   if (audio === $('audio')) {
     songPitch = createSongPitch(audio, output);
-    songPitch?.events.addEventListener('change', () => { paintSpeed(); engine.kick(); });
     if (songPitch) {
       audio.addEventListener('play', songPitch.activate);
       audio.addEventListener('seeking', () => { engine.lastSeekPosition = audio.currentTime; });
     }
   }
+  if (!isVideo) songPitch ||= audio.pitchShift;
+  songPitch?.events.addEventListener('change', () => { paintSpeed(); engine.kick(); });
   const checkpointRead = isVideo ? null : restoreCheckpoint(id);
   audio.addEventListener('play', () => {
     cancelSongAdvance();

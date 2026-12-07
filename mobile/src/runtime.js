@@ -6,6 +6,7 @@ import { SplashScreen } from '@capacitor/splash-screen';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { NativeUpdateRequiredError, UpdateManager } from './update.js';
+import { findAndroidUpdate, normalizeAndroidUpdateSource } from './android-updates.js';
 import { nativeStyles } from './ui.js';
 import { errorMessage } from '../../web/js/errors.js';
 import { CHANNELS, CHANNEL_KEY, OWN_KEY, DEV_KEY, PREVIOUS_CHANNEL_KEY, normalizeSource, sourceKey, fetchSourceManifest, releasePage } from './channels.js';
@@ -16,6 +17,8 @@ const AudioPlayer = registerPlugin('AudioPlayer');
 const SpeechAudio = registerPlugin('SpeechAudio');
 const KEY = 'lingua.native.state';
 const NativeShell = registerPlugin('NativeShell');
+const ANDROID_UPDATE_SOURCE = 'utaloop.android.update-source';
+const android = Capacitor.getPlatform() === 'android';
 let source = { channel: 'stable', ownUrl: '', developmentUrl: '' };
 let manager, target = '', status = '', panel, updatePanel, version = '', updating = false;
 let manualChecks = 0, changingFrontend = false;
@@ -102,9 +105,10 @@ function settings(suggested = source) {
   const label = node('label'); label.className = 'native-field'; label.append(node('span', '代码分支'));
   const select = node('select'); select.setAttribute('aria-label', '代码分支');
   for (const channel of CHANNELS) {
+    if (android && channel.id === 'preview') continue;
     const option = node('option', channel.label); option.value = channel.id; select.append(option);
   }
-  select.value = suggested.channel;
+  select.value = android && suggested.channel === 'preview' ? 'stable' : suggested.channel;
   label.append(select);
   const address = node('label'); address.className = 'native-field';
   const caption = node('span');
@@ -128,7 +132,10 @@ function settings(suggested = source) {
     ...(select.value === 'own' ? { ownUrl: input.value } : select.value === 'development' ? { developmentUrl: input.value } : {}),
   }), 'native-button native-button-primary'));
   const tools = node('div'); tools.className = 'native-tools';
-  tools.append(button('检查更新', () => check(true), 'native-tool'), button('恢复内置版本', async () => {
+  if (!android || source.channel === 'own') {
+    tools.append(button(android ? '检查网页更新' : '检查更新', () => check(true), 'native-tool'));
+  }
+  tools.append(button('恢复内置版本', async () => {
       if (confirm('恢复内置版本并重新打开应用？学习数据会保留。')) {
         await changeFrontend(async () => {
           await save({ source, pending: null }); await CapacitorUpdater.reset();
@@ -151,6 +158,49 @@ function updateDialog(title) {
   box.addEventListener('cancel', (event) => { if (updating) event.preventDefault(); });
   document.body.append(box); box.showModal();
   return { box, heading, note, actions };
+}
+
+async function checkAndroidUpdates(installed) {
+  const view = updateDialog('检查 Android 更新');
+  const { box, heading, note, actions } = view;
+  const field = node('label'); field.className = 'native-field';
+  const input = node('input'); input.type = 'url'; input.placeholder = 'https://updates.example.com/android-update.json';
+  input.autocapitalize = 'none'; input.spellcheck = false;
+  field.append(node('span', 'HTTPS 更新源（选填）'), input);
+  note.after(field);
+  note.textContent = `当前版本 ${installed?.version || '未知'}。留空时查询 UtaLoop 的 GitHub 发行。`;
+  input.value = (await Preferences.get({ key: ANDROID_UPDATE_SOURCE }).catch(() => ({}))).value || '';
+  const close = button('关闭', () => box.close());
+  let request;
+  box.addEventListener('close', () => request?.abort(), { once: true });
+  const go = button('检查更新', async () => {
+    request = new AbortController();
+    input.disabled = true;
+    heading.textContent = '正在检查更新';
+    note.textContent = '';
+    try {
+      const mirror = normalizeAndroidUpdateSource(input.value);
+      await Preferences.set({ key: ANDROID_UPDATE_SOURCE, value: mirror });
+      const result = await findAndroidUpdate(mirror, installed, (url) => getJson(url, request.signal));
+      if (!box.open) return;
+      heading.textContent = result ? `发现新版本 ${result.version}` : '没有可用更新';
+      note.textContent = result ? '下载后由 Android 系统确认安装。' : '当前来源没有比此安装包更新的版本。';
+      if (result) {
+        const link = node('a', '打开 APK 下载地址');
+        link.className = 'native-button native-button-primary';
+        link.href = result.url;
+        actions.replaceChildren(close, link);
+        field.hidden = true;
+      }
+    } catch (error) {
+      if (!box.open || request.signal.aborted) return;
+      heading.textContent = '无法检查更新';
+      note.textContent = input.value.trim() ? errorMessage(error) : '无法访问 GitHub，可填写可信的 HTTPS 更新源后重试。';
+    } finally {
+      input.disabled = false;
+    }
+  }, 'native-button native-button-primary');
+  actions.append(close, go);
 }
 function offerUpdate(manifest, view = updateDialog('发现新版本')) {
   const { box, heading, note, actions } = view;
@@ -295,9 +345,13 @@ async function initialize() {
   }
   // Build 7 has audio only. Hot-updated JS must not send new video/volume
   // commands to that binary, even though the AudioPlayer plugin exists.
-  let nativeVideoAudio = false;
+  let nativeVideoAudio = false, nativeAudioPitch = false;
   if (audioPlayer) {
-    try { nativeVideoAudio = (await audioPlayer.capabilities()).videoAudio === true; } catch { /* Older IPA. */ }
+    try {
+      const capabilities = await audioPlayer.capabilities();
+      nativeVideoAudio = capabilities.videoAudio === true;
+      nativeAudioPitch = android && capabilities.pitchShift === true;
+    } catch { /* Older binaries. */ }
   }
   // The optional bridge requires a new APK/IPA; old binaries must never pretend to support it.
   let captionPip = null;
@@ -319,12 +373,18 @@ async function initialize() {
     await CaptionPip.addListener('stateChanged', (detail) => window.dispatchEvent(new CustomEvent('native-caption-pip', { detail })));
     await refreshCaptionPip();
   }
+  const androidInfo = android ? await App.getInfo().catch(() => null) : null;
+  const checkAppUpdates = android ? () => checkAndroidUpdates(androidInfo) : null;
   window.LinguaNative = {
-    target, settings, checkUpdates: () => check(true), exportFile, channel: source.channel, platform: Capacitor.getPlatform(),
+    target, settings, checkAppUpdates,
+    checkUpdates: android && source.channel !== 'own' ? checkAppUpdates : () => check(true),
+    exportFile, channel: source.channel, platform: Capacitor.getPlatform(),
+    appVersion: android ? androidInfo?.version || '未知' : null,
     activityPip: Capacitor.getPlatform() === 'android' ? NativeMedia : null,
     captionPip,
     audioPlayer,
     nativeVideoAudio,
+    nativeAudioPitch,
     speechAudio, speechVoices, speechLoudness, speechPCM,
     refreshCaptionPip,
     async markReady() {
@@ -332,6 +392,8 @@ async function initialize() {
       await CapacitorUpdater.notifyAppReady();
       await SplashScreen.hide();
       if (location.hash === '#native-settings') settings();
+      // Android APK updates are manual. Preserve explicitly configured self-hosted Web updates.
+      if (android && source.channel !== 'own') return;
       // sessionStorage follows this WebView across full-document navigation, but not a cold launch.
       // Include the source so switching channels still checks the newly selected version.
       const key = sourceKey(source);

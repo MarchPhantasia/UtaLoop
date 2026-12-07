@@ -70,6 +70,11 @@ public class PlaybackServiceTest {
                 service[0].command(command); assertEquals(1.5, service[0].rate(), .001);
                 command.put("revision", 1); command.put("rate", 2); service[0].command(command);
                 assertEquals(1.5, service[0].rate(), .001);
+                service[0].play();
+                command.put("revision", 3); command.put("action", "pitch"); command.put("semitones", -1);
+                service[0].command(command);
+                assertEquals(-1, service[0].snapshot("state").optInt("semitones"));
+                assertEquals(1.5, service[0].rate(), .001);
             });
         } finally {
             instrumentation.runOnMainSync(() -> service[0].release()); context.unbindService(connection);

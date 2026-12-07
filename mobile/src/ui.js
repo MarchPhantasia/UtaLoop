@@ -1,6 +1,6 @@
 // Native dialogs share the web application's palette, typography and control sizes.
 export const nativeStyles = `
-.native-dialog{box-sizing:border-box;color:var(--ink,#1b1f16);background:var(--sheet,#f7f7f1);border:1px solid var(--line,rgba(28,32,22,.09));border-radius:24px;padding:24px;width:calc(100% - 32px);max-width:420px;max-height:calc(100dvh - max(16px,env(safe-area-inset-top)) - max(16px,env(safe-area-inset-bottom)));overflow:auto;overscroll-behavior:contain;font:400 15px/1.5 var(--font-ui,system-ui);box-shadow:0 24px 80px #0003}
+.native-dialog{box-sizing:border-box;color:var(--ink,#1b1f16);background:var(--sheet,#f7f7f1);border:1px solid var(--line,rgba(28,32,22,.09));border-radius:24px;padding:24px;width:calc(100% - 32px);max-width:420px;max-height:calc(100dvh - max(16px,var(--safe-t,0px)) - max(16px,var(--safe-b,0px)));overflow:auto;overscroll-behavior:contain;font:400 15px/1.5 var(--font-ui,system-ui);box-shadow:0 24px 80px #0003}
 .native-dialog::backdrop{background:rgba(12,18,8,.42);backdrop-filter:blur(5px)}
 .native-dialog[hidden]{display:none}
 .native-dialog:focus-visible{outline:none}
@@ -28,6 +28,7 @@ export const nativeStyles = `
 .native-update{text-align:center;padding:28px 24px 24px}
 .native-update h2{font-size:21px;letter-spacing:-.4px;margin:16px 0 0}
 .native-update .native-status{margin:12px 0 0}
+.native-update .native-field{text-align:left;margin:16px 0 0}
 .native-update-mark{display:grid;place-items:center;width:64px;height:64px;border-radius:22px;background:var(--accent-soft,#d7e6c4);color:var(--accent,#4f7a37);margin:0 auto}
 .native-update-mark svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 html.native-app{overscroll-behavior:none}

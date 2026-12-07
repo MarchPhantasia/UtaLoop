@@ -87,7 +87,7 @@ public class NativeMediaPlugin extends Plugin {
                 boolean entered = getActivity().enterPictureInPictureMode(parameters());
                 if (entered) {
                     JSObject result = new JSObject(); result.put("controls", true); call.resolve(result);
-                } else { clear(); call.reject("请在系统设置中允许 Lingua 使用画中画"); }
+                } else { clear(); call.reject("请在系统设置中允许 UtaLoop 使用画中画"); }
             } catch (Exception error) { session = ""; call.reject("无法进入画中画", error); }
         });
     }

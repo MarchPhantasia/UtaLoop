@@ -33,7 +33,8 @@ public class PlaybackService extends Service {
     private double loopStart = -1, loopEnd = -1;
     private float rate = 1, volume = 1;
     private boolean muted;
-    private String session = "", title = "Lingua";
+    private String session = "", title = "";
+    private int semitones;
     private long revision, serial;
     private File source;
     private Consumer<JSObject> sink;
@@ -72,7 +73,7 @@ public class PlaybackService extends Service {
         }
         androidx.core.content.ContextCompat.registerReceiver(this, noisy,
             new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
-        mediaSession = new MediaSession(this, "Lingua");
+        mediaSession = new MediaSession(this, getString(R.string.app_name));
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { control("play"); }
             @Override public void onPause() { control("pause"); }
@@ -104,7 +105,7 @@ public class PlaybackService extends Service {
 
     void prepare(String id, String name, File file, Consumer<String> result) {
         release(); session = id; title = name; source = file; preparation = result;
-        revision = serial = 0; rate = 1; volume = 1; muted = false;
+        revision = serial = 0; rate = 1; semitones = 0; volume = 1; muted = false;
         player = new MediaPlayer();
         MediaPlayer expected = player;
         try {
@@ -169,7 +170,7 @@ public class PlaybackService extends Service {
         }
         if (ended || position() >= duration() - .01) seek(0);
         ended = false; playing = true; resumeOnFocus = false;
-        player.setPlaybackParams(new PlaybackParams().setSpeed(rate).setPitch(1));
+        player.setPlaybackParams(playbackParams(rate, semitones));
         player.start(); publish("play"); schedule();
     }
     void pause() {
@@ -201,6 +202,10 @@ public class PlaybackService extends Service {
             else if ("stop".equals(action)) release();
         } catch (RuntimeException error) { pause(); }
     }
+    private PlaybackParams playbackParams(float speed, int shift) {
+        return new PlaybackParams().setSpeed(speed).setPitch((float) Math.pow(2, shift / 12.0));
+    }
+
     void command(JSObject data) {
         long next = data.optLong("revision", 0);
         if (next <= revision) return;
@@ -212,13 +217,21 @@ public class PlaybackService extends Service {
             case "rate":
                 double value = data.optDouble("rate", 1);
                 if (!Double.isFinite(value) || value < .1 || value > 4) throw new IllegalArgumentException("播放速度无效");
+                if (playing) player.setPlaybackParams(playbackParams((float) value, semitones));
                 rate = (float) value;
-                if (playing) player.setPlaybackParams(new PlaybackParams().setSpeed(rate).setPitch(1));
                 publish("ratechange"); schedule(); break;
+            case "pitch":
+                double shift = data.optDouble("semitones", Double.NaN);
+                if (!Double.isFinite(shift) || shift != Math.rint(shift) || Math.abs(shift) > 6) {
+                    throw new IllegalArgumentException("升降调范围为 ±6 个半音");
+                }
+                if (playing) player.setPlaybackParams(playbackParams(rate, (int) shift));
+                semitones = (int) shift;
+                publish("state"); break;
             case "volume":
                 volume = (float) Math.max(0, Math.min(1, data.optDouble("volume", 1)));
                 muted = data.optBoolean("muted", false); player.setVolume(muted ? 0 : volume, muted ? 0 : volume); break;
-            case "metadata": title = data.optString("title", "Lingua"); publish("state"); break;
+            case "metadata": title = data.optString("title", getString(R.string.app_name)); publish("state"); break;
             case "loop":
                 double start = data.optDouble("start", -1), end = Math.min(duration(), data.optDouble("end", -1));
                 loopStart = Double.isFinite(start) && Double.isFinite(end) && start >= 0 && end > start ? start : -1;
@@ -230,6 +243,7 @@ public class PlaybackService extends Service {
         JSObject state = new JSObject();
         state.put("session", session); state.put("revision", revision); state.put("serial", ++serial);
         state.put("position", position()); state.put("duration", duration()); state.put("rate", rate);
+        state.put("semitones", semitones);
         state.put("paused", !playing); state.put("ended", ended); state.put("seeking", seeking);
         state.put("waiting", waiting); state.put("ready", ready); state.put("event", event);
         return state;

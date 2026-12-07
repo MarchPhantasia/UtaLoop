@@ -589,6 +589,7 @@ function paintSettings() {
   const svc = infoRow('分析后端', '检测中…');
   const ver = infoRow('后端版本', '—');
   const desktop = globalThis.window?.UtaLoopDesktop;
+  const native = nativeApp();
   missingFilesRow = navRow('补充文件', '', {
     value: missingCountLabel(),
     onPick: () => openMissingFiles({ onUpdate: refresh, onClose: () => { refresh(); paintSettings(); } }),
@@ -622,6 +623,7 @@ function paintSettings() {
         () => experimentsEnabled(), (v) => setConfig({ experimental: v })),
       svc,
       ...(desktop ? [infoRow('macOS 应用版本', desktop.version)] : []),
+      ...(native?.platform === 'android' ? [infoRow('Android 应用版本', native.appVersion)] : []),
       infoRow('前端版本', FRONTEND_VERSION),
       ver,
       infoRow('数据存储', isDegraded() ? '仅本次会话' : '本地存储'),
@@ -631,9 +633,9 @@ function paintSettings() {
   if (desktop) box.append(group(
     navRow('检查更新', '', { onPick: () => desktop.checkUpdates() }),
   ));
-  if (nativeApp()) box.append(group(
-    navRow('检查更新', '', { onPick: () => nativeApp().checkUpdates() }),
-    navRow('开发人员选项', '', { onPick: () => nativeApp().settings() }),
+  if (native) box.append(group(
+    navRow('检查更新', '', { onPick: () => (native.checkAppUpdates ?? native.checkUpdates)() }),
+    navRow('开发人员选项', '', { onPick: () => native.settings() }),
   ));
   if (focusLabel) {
     [...box.querySelectorAll('.row-nav')].find((row) => row.querySelector('.row-label b')?.textContent === focusLabel)
@@ -827,6 +829,7 @@ async function dataPane() {
 
 function boot() {
   loadConfig();
+  if (nativeApp()?.platform === 'android') document.querySelector('.music-entry').hidden = true;
   initSettings(() => {});
   syncExperiments();
   onConfigChange((_cfg, patch) => { if ('experimental' in patch) syncExperiments(); });

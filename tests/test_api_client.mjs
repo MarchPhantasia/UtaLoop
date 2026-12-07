@@ -38,6 +38,15 @@ test('blank token omits Authorization for a local backend', async (t) => {
   await health();
 });
 
+test('LRC analysis sends timed JSON to backends that accept subtitle segments', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(new URL(url, 'https://example.test').searchParams.get('name'), '練習.json');
+    assert.deepEqual(JSON.parse(init.body), { segments: [{ start: 1, end: 4, text: '歌う' }] });
+    return Response.json({ ok: true });
+  });
+  await analyze(new File(['[00:01.00]歌う'], '練習.lrc'), { lang: 'ja', duration: 4 });
+});
+
 test('offline development pages retain their remote backend and respect explicit settings', (t) => {
   const previous = config.apiBase;
   globalThis.window = { __linguaDevelopmentTarget: 'http://dev.example:5173' };

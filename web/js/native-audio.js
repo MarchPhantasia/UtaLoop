@@ -1,4 +1,4 @@
-/** HTMLMediaElement-shaped clock/control adapter for the iOS AVPlayer bridge. */
+/** HTMLMediaElement-shaped clock/control adapter for native audio playback. */
 import { clamp, randomId } from './util.js';
 
 const CHUNK = 384 * 1024;
@@ -10,7 +10,7 @@ const base64 = (blob) => new Promise((resolve, reject) => {
 });
 
 export class NativeAudio extends EventTarget {
-  constructor(bridge) {
+  constructor(bridge, { pitchShift = false } = {}) {
     super();
     this.bridge = bridge; this.nativeAudio = true;
     this.src = ''; this.readyState = 0; this.duration = NaN; this.error = null;
@@ -20,6 +20,20 @@ export class NativeAudio extends EventTarget {
     this._blob = null; this._record = null; this._detached = false; this._loop = { start: null, end: null, all: false };
     this._sourceAbort = null;
     this._volume = 1; this._muted = false;
+    if (pitchShift) {
+      const audio = this;
+      this._wantedPitch = this._activePitch = 0;
+      this.pitchShift = {
+        events: this,
+        get activeSemitones() { return audio._activePitch; },
+        get status() { return audio._pitchUnavailable ? 'unavailable' : ''; },
+        setSemitones(value) {
+          if (value === audio._wantedPitch) return;
+          audio._wantedPitch = value;
+          audio._applyPitch();
+        },
+      };
+    }
     this._appActive = true;
     window.addEventListener('native-app-state', ({ detail }) => {
       this._appActive = detail.active; this._visibilityChanged();
@@ -67,6 +81,15 @@ export class NativeAudio extends EventTarget {
     this._emit('ratechange');
     if (this.readyState) void this._command('rate', { rate: value }).catch((error) => this._fail(error));
   }
+  _applyPitch() {
+    if (!this.readyState) return;
+    const value = this._wantedPitch;
+    void this._command('pitch', { semitones: value }).catch(error => {
+      if (error?.name === 'AbortError' || value !== this._wantedPitch) return;
+      this._pitchUnavailable = true;
+      this._emit('change');
+    });
+  }
   _emit(type) { this.dispatchEvent(new Event(type)); }
   _fail(error) {
     if (error?.name === 'AbortError') return;
@@ -79,6 +102,10 @@ export class NativeAudio extends EventTarget {
     this._position = state.position; this.duration = state.duration; this._rate = state.rate;
     this._anchor = performance.now(); this.paused = state.paused; this.ended = state.ended;
     this.seeking = state.seeking; this._waiting = state.waiting; this.readyState = state.ready ? 4 : 0;
+    if (this.pitchShift && Number.isInteger(state.semitones) && state.semitones !== this._activePitch) {
+      this._activePitch = state.semitones;
+      this._emit('change');
+    }
     if (state.event === 'error') { this._fail(Error('原生音频解码失败')); return; }
     if (before.rate !== this._rate) this._emit('ratechange');
     if (before.paused !== this.paused) this._emit(this.paused ? 'pause' : 'play');
@@ -119,7 +146,7 @@ export class NativeAudio extends EventTarget {
     this._emit('loadstart');
     try {
       const source = await this._playbackSource(blob, record, controller.signal); current();
-      await this.bridge.begin({ session, size: source.blob.size, title: record.title || 'Lingua',
+      await this.bridge.begin({ session, size: source.blob.size, title: record.title || 'UtaLoop',
         extension: source.extension });
       // Encode the next bounded chunk while the bridge writes the current one.
       // Keep writes ordered and retain at most two chunks, even for large files.
@@ -134,6 +161,7 @@ export class NativeAudio extends EventTarget {
       }
       current(); const state = await this.bridge.prepare({ session }); current();
       this._accept(state);
+      if (this.pitchShift && this._wantedPitch !== this._activePitch) this._applyPitch();
       if (this._volume !== 1 || this._muted) this._setVolume();
       this._emit('loadedmetadata'); this._emit('canplay');
     } catch (error) {

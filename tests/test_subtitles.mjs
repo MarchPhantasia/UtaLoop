@@ -27,6 +27,15 @@ test('JSON aliases and overlapping cues produce a monotonic timeline', () => {
   assert.throws(() => parseSubtitles('no timings', 'bad.srt'), /时间戳/);
 });
 
+test('LRC repeats, offsets and blank cues produce importable local lyrics', () => {
+  const lrc = '\uFEFF[offset:100]\r\n[00:01.10][00:06.10]練習\r\n[00:03.10]歌う\r\n[00:05.10]\r\n';
+  assert.deepEqual(parseSubtitles(lrc, 'practice.lrc', 8), [
+    { start: 1, end: 3, text: '練習' }, { start: 3, end: 5, text: '歌う' },
+    { start: 6, end: 8, text: '練習' },
+  ]);
+  assert.deepEqual(parseSubtitles('[00:03.00]歌う', 'practice.lrc'), [{ start: 3, end: 8, text: '歌う' }]);
+});
+
 test('media-only and raw-subtitle tracks work with the existing playback index', () => {
   const record = { id: 'raw', title: 'Lesson', lang: 'ja', duration: 30 };
   const empty = Track.fromData(plainTrack(record));

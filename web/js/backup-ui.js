@@ -200,8 +200,8 @@ export function openFileRepair(records, { onUpdate, onClose, imported = false } 
         const row = el('div', 'transfer-file');
         const text = el('div', 'transfer-file-name');
         text.append(el('span', null, label), el('b', null, item.name));
-        const pick = fileInput(record.id + ' ' + label,
-          item.kind === 'audio' ? AUDIO_ACCEPT : SUB_EXT.map((e) => '.' + e).join(','));
+        const subtitleAccept = nativeApp()?.platform === 'android' ? '' : SUB_EXT.map(e => '.' + e).join(',');
+        const pick = fileInput(record.id + ' ' + label, item.kind === 'audio' ? AUDIO_ACCEPT : subtitleAccept);
         const choose = button('选择文件', { glyph: item.kind === 'audio' ? 'i-upload' : 'i-doc',
           onPick: () => pick.click() });
         choose.setAttribute('aria-label', '补充' + label + ' ' + item.name);

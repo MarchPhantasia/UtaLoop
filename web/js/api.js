@@ -13,6 +13,7 @@
 
 import { config } from './config.js';
 import { nativeApp } from './native.js';
+import { readSubtitleRows } from './subtitles.js';
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -96,14 +97,16 @@ export function health({ base, probe = true, signal } = {}) {
 
 /**
  * 分析一份字幕.
- * @param {File|Blob} file 字幕文件 (.json / .srt / .vtt)
+ * @param {File|Blob} file 字幕文件 (.json / .srt / .vtt / .lrc)
  * @param {object} params `{lang, id, title, duration, split, merge, estimate, maxSeconds}`
  * @returns {Promise<{ok, log, track}>}
  */
-export function analyze(file, params = {}, { signal, base } = {}) {
+export async function analyze(file, params = {}, { signal, base } = {}) {
   if (nativeApp() && !baseOf(base)) return Promise.reject(new ApiError(0, '请在「设置 → 分析后端」配置服务地址'));
   const q = new URLSearchParams();
-  q.set('name', file.name || 'transcript.json');
+  const name = file.name || 'transcript.json';
+  const lrc = /\.lrc$/i.test(name);
+  q.set('name', lrc ? name.replace(/\.lrc$/i, '.json') : name);
   if (params.lang) q.set('lang', params.lang);
   if (params.id) q.set('id', params.id);
   if (params.title) q.set('title', params.title);
@@ -115,7 +118,7 @@ export function analyze(file, params = {}, { signal, base } = {}) {
   return json(apiUrl(`/analyze?${q}`, base), {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-    body: file,
+    body: lrc ? JSON.stringify({ segments: await readSubtitleRows(file, params.duration) }) : file,
     signal,
   });
 }

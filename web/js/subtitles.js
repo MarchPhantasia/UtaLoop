@@ -1,5 +1,6 @@
 /** Local subtitle decoding only: no tokenizer, linguistic analysis, or network requests. */
 import { sourceSpec } from './langs.js';
+import { parseLrc } from './lrc.js';
 
 const textOf = (value) => String(value?.text ?? value?.word ?? value?.value ?? '');
 const numberOf = (value, keys) => {
@@ -20,9 +21,22 @@ function timestamp(value) {
   return parts.reduce((n, p) => n * 60 + p, 0);
 }
 
-export function parseSubtitles(text, name = '') {
+export function parseSubtitles(text, name = '', duration = 0) {
   let rows = [];
-  if (/\.json$/i.test(name)) {
+  if (/\.lrc$/i.test(name)) {
+    const cues = parseLrc(text);
+    const limit = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
+    let next = Infinity, end;
+    for (let i = cues.length - 1; i >= 0; --i) {
+      const start = cues[i].start / 1000;
+      if (start !== next) {
+        end = Number.isFinite(next) ? Math.min(limit, next) : (Number.isFinite(limit) ? limit : start + 5);
+        next = start;
+      }
+      rows.push({ start, end, text: clean(cues[i].text) });
+    }
+    rows.reverse();
+  } else if (/\.json$/i.test(name)) {
     let data;
     try { data = JSON.parse(text); } catch { throw new Error('字幕 JSON 格式无效，请检查文件内容'); }
     const list = Array.isArray(data) ? data : ['segments', 'sentences', 'chunks', 'result', 'results', 'words']
@@ -59,7 +73,7 @@ export function parseSubtitles(text, name = '') {
     if (previous && previous.end > row.start) previous.end = row.start;
     out.push({ ...row });
   }
-  if (!out.length) throw new Error('字幕缺少有效时间戳，请检查 JSON、SRT 或 VTT 文件');
+  if (!out.length) throw new Error('字幕缺少有效时间戳，请检查 LRC、SRT、VTT 或 JSON 文件');
   return out;
 }
 
@@ -82,6 +96,10 @@ export function plainTrack(record, rows = []) {
 }
 
 export async function subtitleTrack(record, file) {
+  return plainTrack(record, await readSubtitleRows(file, record.duration));
+}
+
+export async function readSubtitleRows(file, duration) {
   if (file.size > 64 * 1024 * 1024) throw new Error('字幕文件不能超过 64 MiB');
-  return plainTrack(record, parseSubtitles(await file.text(), file.name));
+  return parseSubtitles(await file.text(), file.name, duration);
 }

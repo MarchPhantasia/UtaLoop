@@ -18,7 +18,7 @@ public class AudioPlayerPlugin extends Plugin {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private PlaybackService playback;
     private boolean bound, destroyed;
-    private String session = "", title = "Lingua";
+    private String session = "", title = "";
     private File file;
     private OutputStream output;
     private long expected, written;
@@ -38,7 +38,11 @@ public class AudioPlayerPlugin extends Plugin {
         bridge.addWebViewListener(navigation);
     }
     @PluginMethod public void capabilities(PluginCall call) {
-        JSObject value = new JSObject(); value.put("videoAudio", true); value.put("backgroundPlayback", true); call.resolve(value);
+        JSObject value = new JSObject();
+        value.put("videoAudio", true);
+        value.put("backgroundPlayback", true);
+        value.put("pitchShift", true);
+        call.resolve(value);
     }
     @PluginMethod public void begin(PluginCall call) {
         main.post(() -> { if (playback != null) playback.release(); });
@@ -52,7 +56,7 @@ public class AudioPlayerPlugin extends Plugin {
                 if (ext.length() > 12) ext = "bin";
                 file = File.createTempFile("lingua-playback-", "." + ext, getContext().getCacheDir());
                 output = new BufferedOutputStream(new FileOutputStream(file));
-                session = id; title = call.getString("title", "Lingua"); expected = size; written = 0;
+                session = id; title = call.getString("title", getContext().getString(R.string.app_name)); expected = size; written = 0;
                 call.resolve();
             } catch (IOException error) { closeFile(); call.reject("无法准备本地媒体文件", error); }
         });

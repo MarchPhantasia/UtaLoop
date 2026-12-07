@@ -26,7 +26,7 @@ test('Android app lifecycle pauses only video frames and refreshes native time o
   assert.equal(h.audio.paused, false);
 });
 
-function harness(t, overrides = {}, { video: withVideo = false } = {}) {
+function harness(t, overrides = {}, { video: withVideo = false, pitchShift = false } = {}) {
   const dom = new JSDOM('<html><body></body></html>', { url: 'https://localhost/player.html', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window, calls = [], chunks = [];
   w.Blob.prototype.arrayBuffer = function () {
@@ -42,7 +42,7 @@ function harness(t, overrides = {}, { video: withVideo = false } = {}) {
   const bridge = {
     async begin(value) {
       calls.push(['begin', value]); serial = 0;
-      state = { session: value.session, position: 0, duration: 120, rate: 1, paused: true, ended: false,
+      state = { session: value.session, position: 0, duration: 120, rate: 1, semitones: 0, paused: true, ended: false,
         waiting: false, seeking: false, ready: false, revision: 0 };
     },
     async append(value) { calls.push(['append', value]); chunks.push(Buffer.from(value.data, 'base64')); },
@@ -52,6 +52,7 @@ function harness(t, overrides = {}, { video: withVideo = false } = {}) {
       if (value.action === 'play') { state.paused = false; state.ended = false; }
       if (value.action === 'pause') state.paused = true;
       if (value.action === 'rate') state.rate = value.rate;
+      if (value.action === 'pitch') state.semitones = value.semitones;
       if (value.action === 'seek') { state.position = value.position; state.seeking = false; }
       return snapshot();
     },
@@ -81,7 +82,7 @@ function harness(t, overrides = {}, { video: withVideo = false } = {}) {
   let blobID = 0;
   w.URL.createObjectURL = () => 'blob:video-' + ++blobID;
   w.URL.revokeObjectURL = () => {};
-  const audio = withVideo ? new w.NativeAudioTest.NativeVideo(bridge, video) : new w.NativeAudioTest.NativeAudio(bridge);
+  const audio = withVideo ? new w.NativeAudioTest.NativeVideo(bridge, video) : new w.NativeAudioTest.NativeAudio(bridge, { pitchShift });
   t.after(async () => { await audio.release(); w.close(); });
   return { w, audio, video, bridge, calls, chunks, seeks,
     frame: (position) => { visualPosition = position; },
@@ -96,6 +97,22 @@ function harness(t, overrides = {}, { video: withVideo = false } = {}) {
     },
   };
 }
+
+test('Android pitch applies independently of playback speed and survives reattaching media', async (t) => {
+  const h = harness(t, {}, { pitchShift: true });
+  h.audio.pitchShift.setSemitones(2);
+  await h.attach();
+  await flush();
+  assert.equal(h.audio.pitchShift.activeSemitones, 2);
+  h.audio.playbackRate = 0.75;
+  h.audio.pitchShift.setSemitones(-2);
+  await flush();
+  assert.equal(h.audio.pitchShift.activeSemitones, -2);
+  assert.equal(h.audio.playbackRate, 0.75);
+  await h.attach();
+  await flush();
+  assert.equal(h.audio.pitchShift.activeSemitones, -2);
+});
 
 for (const video of [false, true]) {
   test(`native ${video ? 'video' : 'audio'} pauses for learning panels and resumes through the bridge`, async (t) => {

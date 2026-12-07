@@ -103,7 +103,7 @@ final class CaptionOverlay {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.LEFT;
-        params.setTitle("Lingua 字幕");
+        params.setTitle("UtaLoop 字幕");
         // Explicit opacity keeps touches outside this window compatible with Android 12+.
         params.alpha = 0.8f;
         root.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {

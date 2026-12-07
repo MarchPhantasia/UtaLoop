@@ -160,14 +160,14 @@ export async function createPreparedTrack(file, transcript, { title = '', lang =
   }
 }
 
-export const SUB_EXT = ['json', 'srt', 'vtt', 'webvtt'];
-export const SUB_RE = /\.(json|srt|vtt|webvtt)$/i;
+export const SUB_EXT = ['json', 'srt', 'vtt', 'webvtt', 'lrc'];
+export const SUB_RE = /\.(json|srt|vtt|webvtt|lrc)$/i;
 
 /** Save a replacement subtitle before analysis so failures can retry from the player. */
 export async function savePreparedTranscript(id, file, lang) {
   const record = await getTrack(id);
   if (!record) throw new Error('媒体不存在，请重新选择');
-  if (!(file instanceof Blob) || !file.size || !SUB_RE.test(file.name)) throw new Error('请选择有效的 JSON、SRT 或 VTT 字幕');
+  if (!(file instanceof Blob) || !file.size || !SUB_RE.test(file.name)) throw new Error('请选择有效的 LRC、SRT、VTT 或 JSON 字幕');
   const { subtitleTrack } = await import('./subtitles.js');
   const data = await subtitleTrack({ ...record, lang: lang || record.lang }, file);
   const next = await saveAnalysis(id, data, { transcriptName: file.name, transcriptFile: file });
@@ -207,7 +207,7 @@ export async function attachFiles(id, files) {
       const file = files[kind];
       if (!file) continue;
       if (!(file instanceof Blob) || !file.name || !file.size) throw new Error('请选择非空文件');
-      if (kind === 'transcript' && !SUB_RE.test(file.name)) throw new Error('请选择 JSON、SRT 或 VTT 字幕');
+      if (kind === 'transcript' && !SUB_RE.test(file.name)) throw new Error('请选择 LRC、SRT、VTT 或 JSON 字幕');
       if (kind === 'audio' && !isMediaFile(file)) {
         throw new Error('请选择音频或视频文件');
       }

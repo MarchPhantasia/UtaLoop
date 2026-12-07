@@ -1,27 +1,13 @@
 import { alignDictionaryReadings, alignReviewedReadings, backfillLyricNumbers, isKanaPair, isLyricKana,
   keepSongReadings, needsLyricReading, withLyricRoman, withSungReading } from './lyric-readings.js';
 import { inheritLyricPos, isReviewedLyric, lyricPos, withLyricPosLegend } from './lyric-pos.js';
+import { parseLrc as lrc } from './lrc.js';
 
 export const LYRIC_ALIGNMENT_VERSION = 8;
 const RETIMED_TRACK = 'netease-2025482215';
 const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
 const katakana = /^[ァ-ヺーｦ-ﾟ]+$/u;
 const inlineReadings = /(\p{Script=Han}+|(?<![\p{Script=Latin}0-9０-９]|[0-9０-９][,.，．])[0-9０-９]+(?:[,.，．][0-9０-９]+)*(?:つ|\p{Script=Han}+)?)(?:（([ぁ-ゖァ-ヺーｦ-ﾟ]+)）|\(([ぁ-ゖァ-ヺーｦ-ﾟ]+)\))/gu;
-
-function lrc(text = '') {
-  const rows = [];
-  const offset = Number(text.match(/\[offset:([+-]?\d+)\]/i)?.[1] || 0);
-  for (const line of text.split(/\r?\n/)) {
-    const tags = [...line.matchAll(/\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
-    const last = tags.at(-1);
-    if (!last) continue;
-    const value = line.slice(last.index + last[0].length).trim();
-    for (const [, min, sec, frac = ''] of tags) {
-      rows.push({ start: Math.max(0, (+min * 60 + +sec) * 1000 + Number(frac.padEnd(3, '0')) - offset), text: value });
-    }
-  }
-  return rows.sort((a, b) => a.start - b.start);
-}
 
 function yrc(text = '') {
   const rows = [];

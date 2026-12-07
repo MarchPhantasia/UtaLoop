@@ -31,7 +31,7 @@ async function harness(saved = {}, options = {}) {
     Capacitor: { isNativePlatform: () => true, getPlatform: () => options.platform || 'ios',
       isPluginAvailable: (name) => (name === 'CaptionPip' && !!options.captionPip) || (name === 'AudioPlayer' && !!options.audioPlayer)
         || (name === 'SpeechAudio' && !!options.speechAudio) },
-    CapacitorHttp: { get: async () => { calls.push('network'); if (options.response) return options.response(); throw Error('offline'); } },
+    CapacitorHttp: { get: async ({ url }) => { calls.push('network'); if (options.response) return options.response(url); throw Error('offline'); } },
     SystemBars: {
       hide: async (options) => { systemBars.push({ action: 'hide', ...options }); },
       show: async (options) => { systemBars.push({ action: 'show', ...options }); },
@@ -69,6 +69,28 @@ const updateManifest = { schema: 1, appId: 'app.linguatrack.mobile', nativeRevis
   version: 'b'.repeat(64), checksum: 'c'.repeat(64), bundle: `bundle-${'b'.repeat(64)}.zip`, size: 100 };
 const updateResponse = async () => ({ status: 200, data: updateManifest });
 const clickText = (h, text) => [...h.window.document.querySelectorAll('button')].find((b) => b.textContent === text).click();
+
+test('Android displays the installed version and checks only the selected APK mirror', async (t) => {
+  const source = 'https://mirror.example/android-update.json';
+  const h = await harness({}, {
+    platform: 'android', getInfo: async () => ({ version: '1.1.0', build: '12' }),
+    response: async url => {
+      assert.equal(url, source);
+      return { status: 200, data: { appId: 'app.linguatrack.mobile', version: '1.1.1', versionCode: 13, apk: 'new.apk' } };
+    },
+  });
+  t.after(h.close);
+  await h.window.LinguaNative.markReady();
+  assert.equal(h.window.LinguaNative.appVersion, '1.1.0');
+  assert.equal(h.calls.includes('network'), false);
+  await h.window.LinguaNative.checkAppUpdates();
+  h.window.document.querySelector('#native-update input').value = source;
+  clickText(h, '检查更新');
+  await flush();
+  assert.equal(h.window.document.querySelector('#native-update h2').textContent, '发现新版本 1.1.1');
+  assert.equal(h.window.document.querySelector('#native-update a').href, 'https://mirror.example/new.apk');
+  assert.equal(h.values.get('utaloop.android.update-source'), source);
+});
 
 test('native audio is independent of PiP support and forwards native events to the player', async (t) => {
   let listener;

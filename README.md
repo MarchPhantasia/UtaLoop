@@ -73,7 +73,33 @@ uv run --no-project --python 3.12 --with fugashi==1.5.2 --with unidic-lite==1.0.
 
 在 macOS 14 或更新版本上，准备 Xcode 或 Command Line Tools 和本机架构的 Node.js，再在项目根目录运行 `node macos/build.mjs`。应用生成在 `dist/macos/arm64` 或 `dist/macos/x86_64`，本机音乐服务和日语词典随包提供。运行和发行步骤见 [macOS 开发与发行](AGENTS.md#macos-开发与发行)。
 
-若只部署网页和分析服务，可复制 `.env.docker.example` 为 `.env.docker`，设置 `LINGUA_API_TOKEN`，运行 `docker compose --env-file .env.docker up -d --build --wait` 构建本地镜像。Docker 将宿主机端口固定绑定在 `127.0.0.1`，跨设备访问时请在同一主机上通过 HTTPS 反向代理转发。网易云曲库使用单独的本机音乐服务。Android 和 iOS 代码目前供开发使用。
+若只部署网页和分析服务，可复制 `.env.docker.example` 为 `.env.docker`，设置 `LINGUA_API_TOKEN`，运行 `docker compose --env-file .env.docker up -d --build --wait` 构建本地镜像。Docker 将宿主机端口固定绑定在 `127.0.0.1`，跨设备访问时请在同一主机上通过 HTTPS 反向代理转发。网易云曲库使用单独的本机音乐服务。
+
+### Android 测试版
+
+Android 7.0（API 24）或更新版本和 Android System WebView 109 或更新版本可使用本地媒体、LRC／SRT／VTT 歌词、变速、升降调和循环练唱。日语分词和注音可在「设置 → 分析后端」连接自己的 HTTPS 分析服务。网易云入口需要桌面本机服务。
+
+使用 JDK 21 和 Android SDK 36，从仓库根目录构建调试 APK。
+
+```sh
+npm ci
+npm run mobile:build
+npx cap sync android
+bash android/gradlew -p android assembleDebug testDebugUnitTest
+```
+
+APK 生成在 `android/app/build/outputs/apk/debug/app-debug.apk`。发布包须用原有发布密钥签名，才能覆盖安装并保留已有数据。
+
+「设置 → 检查更新」支持填写自托管的 `android-update.json` HTTPS 地址，配置后直接查询该地址。清单和 APK 放在同一个站点，`versionCode` 必须高于已安装版本。下载后由 Android 确认安装。
+
+```json
+{
+  "appId": "app.linguatrack.mobile",
+  "version": "1.1.1",
+  "versionCode": 13,
+  "apk": "UtaLoop-1.1.1-android.apk"
+}
+```
 
 开发流程、Windows 发行检查和 OBS 兼容实现见 [AGENTS.md](AGENTS.md)。
 
