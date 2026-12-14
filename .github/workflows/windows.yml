@@ -1,0 +1,101 @@
+name: Windows installers
+
+on:
+  push:
+    branches: [codex/windows-0.1.12]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build full and fast installers and test them on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'utaloop-windows.log'
+          function Run-Logged([string]$exe, [string[]]$options) {
+            & $exe @options 2>&1 | Tee-Object -FilePath $log -Append
+            if ($LASTEXITCODE -ne 0) { throw "Command failed with exit code $LASTEXITCODE." }
+          }
+          try {
+            Run-Logged pwsh @('-NoProfile','-File','windows/build.ps1')
+            Run-Logged pwsh @('-NoProfile','-File','windows/build.ps1','-Update')
+            $env:DOTNET_CLI_HOME = Join-Path $PWD 'dist/windows/.tools/dotnet-home'
+            $env:NUGET_PACKAGES = Join-Path $PWD 'dist/windows/.tools/nuget'
+            Run-Logged (Join-Path $PWD 'dist/windows/.tools/dotnet-sdk/dotnet.exe') @(
+              'run','--project','tests/windows/UpdateChecks.csproj','--artifacts-path',
+              (Join-Path $env:RUNNER_TEMP 'utaloop-update-tests'),'--','--live')
+            $webview = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/EdgeWebView/Application/*/msedgewebview2.exe'
+            if (!(Test-Path $webview)) {
+              $bootstrapper = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+              Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper
+              $signature = Get-AuthenticodeSignature -FilePath $bootstrapper
+              if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation') {
+                throw 'WebView2 bootstrapper did not have a valid Microsoft signature.'
+              }
+              $install = Start-Process $bootstrapper -ArgumentList '/silent /install' -Wait -PassThru
+              if ($install.ExitCode -ne 0) { throw "WebView2 installation exited $($install.ExitCode)." }
+            }
+            Run-Logged pwsh @('-NoProfile','-File','tests/windows/check-install.ps1')
+          } catch {
+            $detail = ($_.Exception.Message + [Environment]::NewLine + ((Get-Content $log -Tail 28 -ErrorAction SilentlyContinue) -join [Environment]::NewLine))
+            $detail = $detail.Replace('%','%25').Replace([string][char]13,'%0D').Replace([string][char]10,'%0A')
+            Write-Output "::error title=Windows verification::$detail"
+            throw
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: utaloop-windows-x64
+          if-no-files-found: error
+          path: |
+            dist/windows/UtaLoop-*-Setup-x64.exe
+            dist/windows/UtaLoop-*-Update-x64.exe
+            dist/windows/windows-update.json
+            dist/windows/SHA256SUMS.txt
+
+  stage-release:
+    if: github.ref == 'refs/heads/codex/windows-0.1.12'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: utaloop-windows-x64
+          path: verified-assets
+      - name: Stage the verified files in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(tr -d '\r\n' < windows/version.txt)"
+          cd verified-assets
+          sha256sum --check SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/utaloop-notes.md" <<'EOF'
+          ### Windows
+
+          - 设置页显示 Windows 应用版本，并提供「检查更新」。可以填写自托管的 HTTPS 更新源。
+          - 已安装 0.1.5、0.1.6 或 0.1.11 时，关闭 UtaLoop 后运行 `Update-x64.exe`。更新会沿用原目录并复用 Node.js、Python、词典和音乐服务依赖。
+          - 首次安装、或快速更新提示运行组件不匹配时，运行 `Setup-x64.exe`。覆盖升级会保留学习数据、登录记录和歌曲缓存。
+          - `SHA256SUMS.txt` 提供两个安装包及更新清单的 SHA-256。
+          EOF
+          gh release create "utaloop-v$version" "UtaLoop-$version-Setup-x64.exe" "UtaLoop-$version-Update-x64.exe" windows-update.json SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "UtaLoop $version · Windows" --notes-file "$RUNNER_TEMP/utaloop-notes.md"

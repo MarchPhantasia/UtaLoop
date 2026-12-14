@@ -22,6 +22,15 @@ SetCompressorDictSize 32
 !define NETEASE_MODULES "services\netease\node_modules"
 !define INSTALL_MUTEX "Local\UtaLoop.Windows.Desktop"
 
+!ifdef UPDATE_FROM
+  !ifndef REUSE_RUNTIME
+    !define REUSE_RUNTIME
+  !endif
+  !if "${UPDATE_FROM}" == "0.1.0"
+    !define ALLOW_LEGACY_RUNTIME
+  !endif
+!endif
+
 Name "${DISPLAY_NAME} ${VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$DOCUMENTS\Apps\${DISPLAY_NAME}"
@@ -96,9 +105,9 @@ Function .onInit
   ${If} $ExistingDirectory != ""
     StrCpy $INSTDIR $ExistingDirectory
   ${EndIf}
-!ifdef UPDATE_FROM
+!ifdef REUSE_RUNTIME
   ${If} $ExistingDirectory == ""
-    !insertmacro StopInstallation "此更新包需要已安装的 UtaLoop ${UPDATE_FROM}。首次安装请选择完整安装包。"
+    !insertmacro StopInstallation "此快速更新包需要已安装的 UtaLoop。首次安装请选择完整安装包。"
   ${EndIf}
 !endif
 FunctionEnd
@@ -135,7 +144,7 @@ restore_failed:
   !insertmacro StopInstallation "暂时无法恢复旧版 UtaLoop。请关闭占用安装目录的程序后重试。"
 FunctionEnd
 
-!ifdef UPDATE_FROM
+!ifdef REUSE_RUNTIME
 Function ReuseRuntime
   DetailPrint "正在复用本机运行组件…"
   ClearErrors
@@ -191,6 +200,11 @@ Section "UtaLoop"
   ${If} $3 != "${UPDATE_FROM}"
     !insertmacro StopInstallation "此更新包适用于 UtaLoop ${UPDATE_FROM}。其他版本请使用完整安装包升级。"
   ${EndIf}
+!endif
+!ifdef REUSE_RUNTIME
+  ${If} $3 == ""
+    !insertmacro StopInstallation "找不到可升级的 UtaLoop。请选择完整安装包。"
+  ${EndIf}
   ${If} ${FileExists} "$INSTDIR\app\${RUNTIME_MARKER}"
     FileOpen $0 "$INSTDIR\app\${RUNTIME_MARKER}" r
     FileRead $0 $4
@@ -198,7 +212,7 @@ Section "UtaLoop"
     ${If} $4 != "${RUNTIME_ID}"
       !insertmacro StopInstallation "当前运行组件与更新包不匹配。请使用完整安装包升级。"
     ${EndIf}
-!if "${UPDATE_FROM}" != "0.1.0"
+!ifndef ALLOW_LEGACY_RUNTIME
   ${Else}
     !insertmacro StopInstallation "当前安装的运行组件无法确认。请使用完整安装包升级。"
 !endif
@@ -227,7 +241,7 @@ Section "UtaLoop"
     !insertmacro StopInstallation "安装文件未能完整写入。请检查磁盘空间后重试。"
   ${EndIf}
 
-!ifdef UPDATE_FROM
+!ifdef REUSE_RUNTIME
   CopyFiles /SILENT "$INSTDIR\app\licenses\UniDic*.txt" "$INSTDIR\app.pending\licenses"
   ${If} ${Errors}
     !insertmacro StopInstallation "无法保留运行组件的许可文件。请使用完整安装包升级。"
@@ -246,7 +260,7 @@ Section "UtaLoop"
       !insertmacro StopInstallation "无法替换当前版本。请关闭 UtaLoop 后重试。"
     ${EndIf}
   ${EndIf}
-!ifdef UPDATE_FROM
+!ifdef REUSE_RUNTIME
   Call ReuseRuntime
 !endif
   Rename "$INSTDIR\app.pending" "$INSTDIR\app"
@@ -256,7 +270,7 @@ Section "UtaLoop"
     ${EndIf}
     !insertmacro StopInstallation "未能启用新版本，请重新运行安装包。"
   ${EndIf}
-!ifdef UPDATE_FROM
+!ifdef REUSE_RUNTIME
   Delete "$INSTDIR\app\${RUNTIME_TRANSFER_MARKER}"
 !endif
 

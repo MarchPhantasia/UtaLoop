@@ -4,6 +4,7 @@ param(
   [string]$Version = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'version.txt')).Trim(),
   [string]$DictionaryWheel,
   [string]$UpdateFrom,
+  [switch]$Update,
   [switch]$Verification
 )
 
@@ -14,6 +15,8 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$' -or ($Version.Split('.') | Where-Object
 if ($UpdateFrom -and ($UpdateFrom -notmatch '^\d+\.\d+\.\d+$' -or [Version]$UpdateFrom -ge [Version]$Version)) {
   throw 'The update must target a specific older Windows version.'
 }
+if ($Update -and $UpdateFrom) { throw 'Choose either -Update or -UpdateFrom.' }
+$ReuseRuntime = $Update -or $UpdateFrom
 
 $Root = Split-Path -Parent $PSScriptRoot
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
@@ -75,7 +78,7 @@ foreach ($Directory in @('assets','css','icons','js')) {
   Copy-Item -LiteralPath (Join-Path $Root "web\$Directory") -Destination $Web -Recurse
 }
 Copy-Item -LiteralPath (Join-Path $Web 'favicon.ico') -Destination (Join-Path $Build 'web')
-foreach ($File in @('Program.cs','DesktopAudio.cs','DesktopServices.cs','UtaLoop.Desktop.csproj','App.config','app.manifest')) {
+foreach ($File in @('Program.cs','DesktopAudio.cs','DesktopServices.cs','DesktopUpdates.cs','UpdateWindow.cs','UtaLoop.Desktop.csproj','App.config','app.manifest')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $File) -Destination $Project
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'serve_desktop.py') -Destination $Payload
@@ -109,7 +112,7 @@ $WebViewPackage = Join-Path $env:NUGET_PACKAGES "microsoft.web.webview2\$WebView
 Copy-Item -LiteralPath (Join-Path $WebViewPackage 'LICENSE.txt') -Destination (Join-Path $Licenses 'WebView2.txt')
 Copy-Item -LiteralPath (Join-Path $WebViewPackage 'NOTICE.txt') -Destination (Join-Path $Licenses 'WebView2-notices.txt')
 
-if (!$UpdateFrom) {
+if (!$ReuseRuntime) {
   $NodeHome = Join-Path $ToolDirectory 'node-v24.22.1-win-x64'
   $Node = Join-Path $NodeHome 'node.exe'
   $Npm = Join-Path $NodeHome 'node_modules\npm\bin\npm-cli.js'
@@ -145,14 +148,15 @@ if (!$UpdateFrom) {
   Copy-Item -LiteralPath (Join-Path $DictionaryLicenses 'LICENSE.unidic') -Destination (Join-Path $Licenses 'UniDic.txt')
 }
 
-$Kind = if ($UpdateFrom) { "Update-from-$UpdateFrom" } else { 'Setup' }
+$Kind = if ($UpdateFrom) { "Update-from-$UpdateFrom" } elseif ($Update) { 'Update' } else { 'Setup' }
 if ($Verification) { $Kind = "Verification-$Kind" }
 $Name = "UtaLoop-$Version-$Kind-x64.exe"
 $Installer = Join-Path $OutputDirectory $Name
 $Options = @('/V2','/INPUTCHARSET','UTF8',"/DVERSION=$Version","/DPAYLOAD=$Payload",
   "/DOUTPUT_FILE=$Installer","/DAPP_ICON=$(Join-Path $Web 'favicon.ico')")
 if ($Verification) { $Options += @('/DINSTALL_ID=Verification','/DDISPLAY_NAME=UtaLoop Verification') }
-if ($UpdateFrom) { $Options += @("/DUPDATE_FROM=$UpdateFrom","/DRUNTIME_ID=$RuntimeId") }
+if ($ReuseRuntime) { $Options += @('/DREUSE_RUNTIME=1',"/DRUNTIME_ID=$RuntimeId") }
+if ($UpdateFrom) { $Options += "/DUPDATE_FROM=$UpdateFrom" }
 $Options += (Join-Path $PSScriptRoot 'install.nsi')
 Invoke-BuildTool $Nsis $Options
 Get-Item -LiteralPath $Installer | Select-Object FullName,Length
