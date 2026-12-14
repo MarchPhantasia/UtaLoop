@@ -126,6 +126,19 @@ async function checkHalfSteps(practice) {
       return audio && !audio.paused && audio.currentTime > .1;
     });
     await checkHalfSteps(practice);
+    const panel = name => practice.getByRole('dialog', { name, exact: true });
+    const settings = panel('练唱设置');
+    await practice.locator('#btnDisplay').click();
+    await settings.getByRole('button', { name: /^网易云设置/ }).click();
+    await panel('网易云设置').getByRole('button', { name: '无损', exact: true }).click();
+    await panel('网易云设置').getByRole('button', { name: '返回', exact: true }).click();
+    await settings.getByRole('button', { name: /^网易云设置.*无损/ }).waitFor();
+    await settings.getByRole('button', { name: /^日语歌词标注/ }).click();
+    await panel('日语歌词标注').getByRole('button', { name: /^AI 助学/ }).click();
+    await panel('AI 助学').getByRole('button', { name: '返回', exact: true }).click();
+    await panel('日语歌词标注').getByRole('button', { name: '关闭', exact: true }).click();
+    await settings.getByRole('button', { name: '关闭', exact: true }).click();
+    assert.equal(await practice.locator('#audio').evaluate(el => el.paused), false);
     await page.evaluate(() => {
       const audio = document.querySelector('iframe').contentDocument.getElementById('audio');
       window.practiceCheck = { audio, start: audio.currentTime, pauses: 0, seeks: 0 };

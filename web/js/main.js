@@ -918,6 +918,11 @@ function apply(next, { fromStart = false } = {}) {
   track.pronunciationLoudness = pronunciationLoudness;
   document.documentElement.dataset.subtitleMode = next.raw.subtitleMode || 'analyzed';
   document.documentElement.toggleAttribute('data-song-lyrics', !!next.raw.sourceLyrics);
+  if (!videoPlayer) {
+    const label = next.raw.sourceLyrics ? '练唱设置' : '音频配置';
+    dom.btnDisplay.setAttribute('aria-label', label);
+    dom.btnDisplay.querySelector('span').textContent = label;
+  }
   const title = (record && record.title) || next.title;
   next.title = title;
   dom.trackTitle.textContent = title;

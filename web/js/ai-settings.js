@@ -5,12 +5,12 @@ import {
 import { errorMessage } from './errors.js';
 import { chat, listModels } from './llm.js';
 import { button, buttonBar, inputField, navRow, segRow } from './rows.js';
-import { openConfirm, openMenu, openSheet, sheetOpen } from './sheet.js';
+import { closeSheet, openConfirm, openMenu, openSheet, sheetOpen } from './sheet.js';
 import { el, icon, toast } from './util.js';
 
 export function aiSettingsEntry({ onBack } = {}) {
   loadConfig();
-  const entry = navRow('AI 助学', '模型服务商与歌词校对', {
+  const entry = navRow('AI 助学', '模型服务商、API Key 与歌词校对', {
     onPick: () => openAISettings({ onBack, onUpdate: refresh }),
   });
   const mark = el('span', 'ai-settings-mark');
@@ -27,7 +27,7 @@ export function aiSettingsEntry({ onBack } = {}) {
   return entry;
 }
 
-function openAISettings({ onBack, onUpdate }) {
+export function openAISettings({ onBack, onUpdate = () => {} } = {}) {
   loadConfig();
   onUpdate();
   const drafts = new Map();
@@ -103,8 +103,8 @@ function openAISettings({ onBack, onUpdate }) {
     if (remove) remove.classList.add('ai-remove-provider');
     const footer = buttonBar(remove, test, save);
     footer.classList.add('ai-save-controls');
-    const actions = onBack ? [button('返回', { glyph: 'i-back', onPick: onBack })] : [];
-    openSheet('AI 助学', body, { cls: 'sheet-tall ai-settings-sheet', actions, footer,
+    const actions = onBack ? [button('返回', { glyph: 'i-back', onPick: closeSheet })] : [];
+    openSheet('AI 助学', body, { cls: 'sheet-tall ai-settings-sheet', actions, footer, onBack,
       onClose: () => { request?.abort(); closeMenu?.(); } });
 
     function edit(field, value) {

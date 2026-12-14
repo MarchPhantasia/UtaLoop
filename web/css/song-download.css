@@ -1,0 +1,73 @@
+.song-download {
+  --gutter: clamp(18px, 5vw, 26px);
+  width: min(446px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0; overflow: hidden;
+  background: var(--sheet); color: var(--ink); font: 14px/1.5 var(--font-ui);
+  border: 1px solid var(--line); border-radius: 22px;
+  box-shadow: 0 22px 80px #1e120c30;
+}
+.song-download[open] { display: flex; flex-direction: column; }
+.song-download::backdrop { background: #19161261; }
+.song-download :is(h2,p,fieldset,input) { margin: 0; }
+.song-download :is(header,footer,.download-body) { padding-inline: var(--gutter); }
+.song-download :is(header,.download-track,.download-audio,.download-subhead,.download-actions,label) {
+  display: flex; align-items: center; gap: 10px;
+}
+.song-download :is(header,.download-audio,.download-subhead) { justify-content: space-between; }
+.song-download header { flex: none; padding-block: 15px 10px; }
+.song-download h2 { font-size: 21px; font-weight: 670; outline: none; }
+.song-download button { min-height: 44px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; }
+.song-download .download-close { width: 44px; margin-right: -10px; font: 24px/1 system-ui; color: var(--ink-3); border-radius: 50%; }
+.download-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 12px; }
+.download-track { padding-bottom: 19px; border-bottom: 1px solid var(--line); }
+.download-track span {
+  width: 56px; height: 56px; position: relative; flex: none; display: grid; place-items: center;
+  border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 21px;
+}
+.download-track img { position: absolute; inset: 0; border-radius: inherit; width: 100%; height: 100%; object-fit: cover; }
+.download-track div { min-width: 0; }
+.download-track :is(strong,small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.download-track strong { font-size: 16px; }
+.download-track small { margin-top: 2px; font-size: 13px; color: var(--ink-3); }
+.song-download fieldset { border: none; min-width: 0; padding: 10px 0 0; }
+.song-download label { flex: 1; min-height: 44px; cursor: pointer; font-weight: 560; }
+.song-download input { width: 17px; height: 17px; cursor: pointer; accent-color: var(--accent-2); }
+.song-download select {
+  border: 1px solid var(--line-2); border-radius: 10px; font: inherit; background: var(--sheet);
+  min-height: 38px; color: var(--ink); padding-inline: 10px; cursor: pointer;
+}
+.song-download :disabled:is(button,select),.song-download fieldset:disabled { opacity: .55; cursor: default; }
+.download-subhead { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; min-height: 50px; }
+.download-subhead button { color: var(--accent-2); font-size: 13px; font-weight: 600; }
+.download-lyrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 22px; }
+.download-lyrics small { margin-left: auto; font-size: 11px; color: var(--ink-3); font-weight: 500; }
+.song-download footer { flex: none; border-top: 1px solid var(--line); padding-block: 15px 22px; }
+.song-download p { color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
+.song-download p[data-error] { color: var(--field-error); }
+.song-download .lyrics-only { color: var(--accent-2); font-weight: 600; margin: -8px 0 5px; }
+.song-download p:not(:empty) { margin-bottom: 12px; }
+.song-download progress { width: 100%; height: 6px; accent-color: var(--accent); margin-bottom: 10px; }
+.download-actions button { padding-inline: 20px; background: var(--bg-soft); border-radius: 11px; font-weight: 620; }
+.download-actions .download-start { flex: 1; background: var(--cta); color: var(--cta-ink); }
+@media (hover:hover) {
+  .song-download .download-close:hover { background: var(--bg-soft); }
+  .song-download label:hover { color: var(--accent-2); }
+  .download-actions button:enabled:hover { filter: brightness(1.18); }
+}
+@media (max-width: 510px) {
+  .song-download {
+    margin: auto auto 0; border-radius: 22px 22px 0 0; width: 100%; max-width: none;
+    max-height: calc(100dvh - max(12px,env(safe-area-inset-top)));
+  }
+  .song-download footer { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+}
+@media (max-width: 360px) {
+  .download-lyrics { column-gap: 12px; }
+  .download-lyrics label { gap: 6px; font-size: 13px; }
+  .download-actions button { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .song-download[open] { animation: download-in .18s ease-out; }
+  @keyframes download-in { from { opacity: 0; transform: translateY(10px); } }
+}

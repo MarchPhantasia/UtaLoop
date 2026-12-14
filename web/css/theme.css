@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light;
+  --bg: #faf9f6;
+  --bg-soft: #f1efe9;
+  --sheet: #fff;
+  --card: #f8ede3;
+  --card-2: #f5e1d3;
+  --line: #e5e2db;
+  --line-2: #d5d1ca;
+  --ink: #242422;
+  --ink-2: #504e4b;
+  --ink-3: #706c66;
+  --ink-4: #807a73;
+  --accent: #b94b24;
+  --accent-2: #a13d1a;
+  --accent-soft: #ffebdf;
+  --cta: #262624;
+  --cta-ink: #fff;
+  --ring: #c95a2e;
+  --field-error: #ac3730;
+  --bar-a: 34%;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1c1c1e;
+  --bg-soft: #333334;
+  --sheet: #262628;
+  --card: #42332e;
+  --card-2: #563f36;
+  --line: #3c3c3e;
+  --line-2: #555456;
+  --ink: #f7f4ee;
+  --ink-2: #dfdbd7;
+  --ink-3: #bcb8b3;
+  --ink-4: #a29d97;
+  --accent: #ffad85;
+  --accent-2: #ffb696;
+  --accent-soft: #503329;
+  --cta: #f4f1ec;
+  --cta-ink: #222221;
+  --ring: #ffad85;
+  --field-error: #ffada6;
+  --bar-a: 30%;
+}
+.brand-mark {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 2px;
+  width: 30px; height: 30px; border-radius: 50%; background: var(--cta); transform: rotate(-11deg);
+}
+.brand-mark i { width: 2px; height: 8px; background: var(--cta-ink); border-radius: 2px; }
+.brand-mark i:nth-child(2) { height: 16px; background: #f57a40; }
+.brand-mark i:nth-child(3) { height: 12px; }

@@ -1,5 +1,6 @@
 import { llmReady, loadConfig } from './config.js';
 import { LLMError } from './llm.js';
+import { openAISettings } from './ai-settings.js';
 import { annotateLyricDictionary, lyricReviewPackage, lyricReviewTrack, parseLyricReview,
   reviewLyricsWithModel, saveLyricReview, unverifiedLyricLines } from './lyric-review.js';
 import { studyKey } from './music-study.js';
@@ -28,7 +29,11 @@ export function openLyricBatch(songs, { loadSongLyrics, trigger }) {
   picker.hidden = !rows.length;
   status.textContent = rows.length ? '' : '这份清单还没有歌曲';
   errors.hidden = true; errors.replaceChildren();
-  $('batch-model').hidden = !llmReady(); settings.hidden = llmReady();
+  function refreshModel() {
+    $('batch-model').hidden = !llmReady();
+    settings.hidden = llmReady();
+  }
+  refreshModel();
 
   const selected = () => rows.filter(({ input }) => input.checked).map(({ song }) => song);
   function paint() {
@@ -39,7 +44,7 @@ export function openLyricBatch(songs, { loadSongLyrics, trigger }) {
     for (const button of actions) button.disabled = !!job || !count;
     $('batch-import').disabled = !!job;
     $('batch-close').disabled = !!job;
-    settings.inert = !!job;
+    settings.disabled = !!job;
     done.textContent = job ? '停止' : '完成';
   }
   picker.onchange = paint;
@@ -150,7 +155,22 @@ export function openLyricBatch(songs, { loadSongLyrics, trigger }) {
   dialog.oncancel = event => { event.preventDefault(); close(); };
   const page = new AbortController();
   window.addEventListener('pagehide', () => job?.abort(), { signal: page.signal });
-  dialog.onclose = () => { page.abort(); trigger.focus({ preventScroll: true }); };
+  // Leave the selection mounted while the AI editor uses the shared sheet.
+  settings.onclick = () => dialog.close('configure');
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    if (dialog.returnValue === 'configure') {
+      dialog.returnValue = '';
+      openAISettings({ onBack: () => {
+        refreshModel();
+        dialog.showModal();
+        (settings.hidden ? $('batch-model') : settings).focus();
+      } });
+      return;
+    }
+    page.abort();
+    trigger.focus({ preventScroll: true });
+  };
   paint();
   dialog.showModal();
   $('batch-title').focus({ preventScroll: true });

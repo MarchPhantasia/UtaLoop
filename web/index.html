@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
-<meta name="theme-color" content="#f2f2ea">
+<meta name="theme-color" content="#faf9f6">
 <meta name="color-scheme" content="light dark">
 <title>UtaLoop</title>
 <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48 64x64 256x256">
@@ -14,8 +14,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="UtaLoop">
 <link rel="stylesheet" href="css/typography.css">
+<link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/song-download.css">
 <link rel="stylesheet" href="css/navigation.css">
 <link rel="stylesheet" href="css/favorites.css">
 <link rel="stylesheet" href="css/font-settings.css">
@@ -42,6 +44,7 @@
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4.6 19.4h4l10-10a2.1 2.1 0 00-3-3l-10 10z"/><path d="M14.1 6.6l3 3"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4.9"/><path d="M7.8 9.1L12 4.9l4.2 4.2"/><path d="M4.6 15.4v3.1a2 2 0 002 2h10.8a2 2 0 002-2v-3.1"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M13.4 3.4H7.4a2 2 0 00-2 2v13.2a2 2 0 002 2h9.2a2 2 0 002-2V8.5z"/><path d="M13.4 3.4v5.1h5.2"/><path d="M8.8 13.2h6.4M8.8 16.6h4.4"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11.4" height="11.4" rx="2.8"/><path d="M15 6.4V6a2.4 2.4 0 00-2.4-2.4H6A2.4 2.4 0 003.6 6v6.6A2.4 2.4 0 006 15h.4"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.2 12a8.2 8.2 0 11-2.9-6.2"/><path d="M20.4 4.1v4.5h-4.5"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M21.4 2.6L11 13"/><path d="M21.4 2.6l-6.8 18.8L11 13L2.6 9.4z"/></symbol>
@@ -53,28 +56,46 @@
   <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7.4h5M13 7.4h7M4 16.6h7M15 16.6h5"/><circle cx="11" cy="7.4" r="2.2"/><circle cx="13" cy="16.6" r="2.2"/></symbol>
   <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 4h18l-7 8v7l-4 2v-9z" stroke-linejoin="round"/></symbol>
   <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 12v.01M7 8.2v7.6M10.6 5.4v13.2M14.2 8.2v7.6M17.8 10.2v3.6M21.4 12v.01" stroke-width="2"/></symbol>
+  <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.6 2"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 17V6l11-2v11M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.3 2.5 4.8-5"/></symbol>
 </defs></svg>
 
 <div class="home" id="home">
   <section class="page" id="viewHome" aria-label="首页">
     <div class="hero">
+      <h1 class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>UtaLoop</h1>
       <div class="hero-acts">
-        <button class="hero-a" id="btnSearch" aria-label="搜索" aria-pressed="false">
-          <svg class="ic"><use href="#i-search"/></svg></button>
+        <button class="hero-a" id="btnSearch" aria-label="搜索" title="搜索曲库" aria-pressed="false">
+          <svg class="ic"><use href="#i-search"/></svg><span>搜索曲库</span></button>
         <button class="hero-add" id="btnAdd" aria-label="导入音频或视频">
-          <svg class="ic"><use href="#i-plus"/></svg></button>
+          <svg class="ic"><use href="#i-plus"/></svg>导入</button>
       </div>
-      <h1 class="wordmark">UtaLoop</h1>
     </div>
-    <a class="music-entry" href="music.html"><span class="music-entry-icon" aria-hidden="true">♫</span><span><strong>从网易云选歌</strong><small>搜索歌曲 · 我的歌单</small></span><span aria-hidden="true">›</span></a>
-    <div class="finder" id="finder" hidden>
-      <svg class="ic ic-sm"><use href="#i-search"/></svg>
-      <input id="q" type="text" placeholder="搜索音频或视频…" autocomplete="off" spellcheck="false" aria-label="搜索音频或视频">
-      <button class="finder-x" id="btnSearchX" aria-label="清空搜索">
-        <svg class="ic ic-sm"><use href="#i-x"/></svg></button>
+    <div class="library-layout">
+      <aside class="library-shortcuts" aria-label="选歌与练唱">
+        <a class="music-entry" href="music.html">
+          <span><strong>从网易云选歌</strong><small>搜歌名或歌手 · 查看歌单</small></span>
+          <svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </a>
+        <div class="practice-links">
+          <a href="music.html#learning"><svg class="ic"><use href="#i-note"/></svg>在学<svg class="ic"><use href="#i-chev"/></svg></a>
+          <a href="music.html#learned"><svg class="ic"><use href="#i-done"/></svg>已学<svg class="ic"><use href="#i-chev"/></svg></a>
+          <a href="music.html#recent"><svg class="ic"><use href="#i-time"/></svg>最近练唱<svg class="ic"><use href="#i-chev"/></svg></a>
+        </div>
+      </aside>
+      <div class="library-main">
+        <div class="library-heading"><h2>我的曲库</h2><span id="library-count"></span></div>
+        <div class="finder" id="finder" hidden>
+          <svg class="ic ic-sm"><use href="#i-search"/></svg>
+          <input id="q" type="text" placeholder="搜索歌名、歌手或文件名" autocomplete="off" spellcheck="false" aria-label="搜索音频或视频">
+          <button class="finder-x" id="btnSearchX" aria-label="清空搜索">
+            <svg class="ic ic-sm"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="list" id="trackList"></div>
+        <div class="blank" id="homeBlank" hidden></div>
+      </div>
     </div>
-    <div class="list" id="trackList"></div>
-    <div class="blank" id="homeBlank" hidden></div>
   </section>
 
   <section class="page" id="viewWorkbench" hidden aria-label="工作台">
@@ -89,7 +110,13 @@
 
   <section class="page" id="viewSet" hidden aria-label="设置">
     <h1 class="page-t">设置</h1>
+    <div class="finder settings-finder">
+      <svg class="ic ic-sm" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="settings-search" type="search" aria-label="搜索设置" placeholder="搜索设置，如音质、假名、API Key" autocomplete="off">
+      <button id="settings-reset" class="finder-x" aria-label="清空设置搜索" hidden><svg class="ic ic-sm"><use href="#i-x"/></svg></button>
+    </div>
     <div class="set" id="setBody"></div>
+    <p id="settings-empty" role="status" hidden>没有找到相关设置，请试试其他关键词。</p>
   </section>
 
   <nav class="nav" aria-label="主导航">

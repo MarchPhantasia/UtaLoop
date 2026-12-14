@@ -16,7 +16,9 @@ import {
   config, loadConfig, setConfig, setLangConfig, langDefaults, langName, TARGET_LANGS,
   LANG_DEFAULTS, onConfigChange,
 } from './config.js';
-import { initSettings, settings, setSetting } from './settings.js';
+import { initSettings, settings, setSetting, THEMES } from './settings.js';
+import { musicSettingsEntry } from './music-settings.js';
+import { studyLists } from './music-study.js';
 import { showCover } from './music-art.js';
 import { featureKeys, featureText, mergeCatalog, sourceLangs, sourceName, sourceSpec } from './langs.js';
 import { baseLabel, health } from './api.js';
@@ -43,6 +45,7 @@ const $ = (id) => document.getElementById(id);
 const lazyAction = (load, name) => (...args) => load().then((module) => module[name](...args))
   .catch((err) => toast(errorMessage(err, '功能加载失败，请刷新页面后重试')));
 const openFontSheet = lazyAction(() => import('./font-settings.js'), 'openFontSheet');
+const openSongDownload = lazyAction(() => import('./song-download.js'), 'openSongDownload');
 const openVideoSheet = lazyAction(() => import('./video-settings.js'), 'openVideoSheet');
 const openPronunciationSheet = lazyAction(() => import('./pronunciation-settings.js'), 'openPronunciationSheet');
 const openBackupExport = lazyAction(() => import('./backup-ui.js'), 'openBackupExport');
@@ -108,7 +111,7 @@ const STATUS = {
   failed: ['is-bad', '分析失败'],
 };
 
-/** 卡片左下角那一行: 时长 + 语言/句数, 或者一枚状态徽章. */
+/** 时长、歌手和歌词信息，或本地文件状态。 */
 function metaOf(t) {
   const meta = el('div', 'card-meta');
   meta.append(el('span', 'dur', fmtTime(t.duration || 0)));
@@ -119,6 +122,7 @@ function metaOf(t) {
     return meta;
   }
   const bits = [sourceName(t.lang)];
+  if (t.artist) meta.append(el('span', 'card-artist', t.artist));
   if (t.sentences) bits.push(t.sentences + ' 句');
   if (t.hasWordTiming) bits.push('逐词');
   if (mediaKind(t.audio) === 'video') bits.push('视频');
@@ -126,21 +130,20 @@ function metaOf(t) {
   return meta;
 }
 
-/** 左上角的圆形头像. */
+/** 曲目封面。 */
 function art(glyph) {
   const box = el('div', 'art');
   box.append(icon(glyph));
   return box;
 }
 
-/** 奶白面板: 右侧一枚淡水印 + 顶部头像/操作 + 底部时长与标题. */
 function panelOf(glyph, meta, title) {
   const panel = el('div', 'card-in');
   panel.append(icon(glyph, 'ic card-wm'));
   const top = el('div', 'card-top');
   top.append(art(glyph));
   const body = el('div', 'card-b');
-  body.append(meta, title);
+  body.append(title, meta);
   panel.append(top, body);
   return { panel, top };
 }
@@ -183,7 +186,7 @@ function cardOf(t) {
       if (card.isConnected) paintList.updateValue('track:' + t.id, [t, sourceName(t.lang)]);
       // 不在收起 iOS 键盘时替换卡片；菜单闭包与显示名称同步更新。
       const key = query.trim().toLowerCase();
-      if (!card.isConnected || (key && !(title + ' ' + t.id).toLowerCase().includes(key))) render();
+      if (!card.isConnected || (key && !matchesTrack(t, key))) render();
     }, () => card.updateTrack(t));
   };
 
@@ -270,12 +273,15 @@ function paintBlank() {
   box.hidden = false;
 }
 
+function matchesTrack(t, key) {
+  return [t.title, t.artist, t.id].join(' ').toLowerCase().includes(key);
+}
+
 function render() {
   const entries = [];
   const key = query.trim().toLowerCase();
-  const rows = key
-    ? tracks.filter((t) => ((t.title || '') + ' ' + t.id).toLowerCase().includes(key))
-    : tracks;
+  const rows = key ? tracks.filter(t => matchesTrack(t, key)) : tracks;
+  $('library-count').textContent = listErr ? '' : (key ? '找到 ' : '共 ') + rows.length + ' 项';
 
   //  存储不可用时 (隐私模式 / file:// 打开) 一切都只在内存里, 刷新就丢 —— 这事
   //  必须说在最显眼的地方, 不然用户会以为导入的音频丢了。
@@ -464,6 +470,8 @@ function renameCard(titleNode, save, onSettled) {
 
 function cardMenu(anchor, t, startRename) {
   openMenu(anchor, [
+    t.musicId && { label: '下载歌曲与歌词', icon: 'i-download',
+      onPick: () => openSongDownload({ id: t.musicId, name: t.title, artist: t.artist, duration: t.duration, cover: t.cover }) },
     { label: '重命名', icon: 'i-pen', onPick: startRename },
     (t.audio?.missing || t.transcript?.missing) && {
       label: '补充文件', icon: 'i-upload',
@@ -502,7 +510,7 @@ function cardMenu(anchor, t, startRename) {
 /* ------------------------------------------------------------------ 视图切换 */
 
 function ensureWorkbench() {
-  if (workbench || workbenchLoading) return;
+  if (workbench || workbenchLoading) return workbenchLoading;
   const root = $('workbenchBody');
   const note = el('div', 'pane-note', '正在加载工作台…');
   note.setAttribute('role', 'status');
@@ -516,6 +524,7 @@ function ensureWorkbench() {
     root.replaceChildren(el('p', 'pane-note', '工作台加载失败，请重试。'),
       button('重新加载', { onPick: ensureWorkbench }));
   }).finally(() => { workbenchLoading = null; });
+  return workbenchLoading;
 }
 
 const nav = document.querySelector('.nav');
@@ -579,60 +588,122 @@ $('btnSearchX').addEventListener('click', () => {
 
 /* ------------------------------------------------------------------ 设置视图 */
 
-const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']];
+const settingsSearch = $('settings-search');
+const aliases = {
+  '网易云设置': '账号 帐号 用户 退出 登录保留时间 下载 缓存目录 无损 播放',
+  'AI 助学': '大模型 接口地址 密钥 翻译 讲解 词卡 服务商',
+  '语言默认值': '日语 歌词 注音 词性 假名 罗马音 逐词',
+  '日语歌词标注': '注音 读音 假名 校准 在学 已学 最近练唱',
+  '字幕字号': '字体 歌词字号 字体大小',
+  '发音设置': '朗读 TTS 语音包 音色 音量',
+  '分析后端': '分词 词典 地址 访问令牌 测试连接',
+  '实验性功能': '转录接口配置 ASR 语音识别',
+  '转录接口配置': 'ASR API Key',
+  '主题': '外观 夜间 暗色 黑色 白色',
+  '检查更新': '升级 更新源',
+};
+function filterSettings() {
+  const key = settingsSearch.value.trim().toLowerCase().replace(/\s/g, '');
+  $('settings-reset').hidden = !settingsSearch.value;
+  dom.set.classList.toggle('filtered', !!key);
+  let any = false;
+  for (const section of dom.set.querySelectorAll('section')) {
+    const title = section.querySelector('.sec-t').textContent;
+    let visible = false;
+    for (const row of section.querySelectorAll('.row')) {
+      const label = row.querySelector('.row-label b')?.textContent;
+      const text = [title, row.textContent, aliases[label]].join(' ').toLowerCase().replace(/\s/g, '');
+      row.hidden = !text.includes(key);
+      visible ||= !row.hidden;
+    }
+    section.hidden = !visible;
+    any ||= visible;
+  }
+  $('settings-empty').hidden = any;
+}
+settingsSearch.oninput = filterSettings;
+$('settings-reset').onclick = () => {
+  settingsSearch.value = '';
+  filterSettings();
+  settingsSearch.focus();
+};
+
+function settingsGroup(title, ...rows) {
+  const section = el('section');
+  section.append(sectionTitle(title), group(...rows));
+  return section;
+}
 
 function paintSettings() {
   const box = dom.set;
   const focusLabel = box.contains(document.activeElement)
-    ? document.activeElement.querySelector('.row-label b')?.textContent : null;
+    ? document.activeElement.closest('.row')?.querySelector('.row-label b')?.textContent : null;
   box.textContent = '';
-  const svc = infoRow('分析后端', '检测中…');
+  const svc = navRow('分析后端', '分词、词典和字幕分析 · ' + baseLabel(), { value: '检测中…', onPick: apiPane });
   const ver = infoRow('后端版本', '—');
+  const windows = globalThis.window?.UtaLoopWindows;
   missingFilesRow = navRow('补充文件', '', {
     value: missingCountLabel(),
     onPick: () => openMissingFiles({ onUpdate: refresh, onClose: () => { refresh(); paintSettings(); } }),
   });
 
-  box.append(
-    aiSettingsEntry(),
-    sectionTitle('学习偏好'),
-    group(
+  const fonts = navRow('字幕字号', '歌词、假名、罗马音、译文与系统字幕', { onPick: () => openFontSheet() });
+  fonts.setAttribute('aria-label', '字幕字号');
+  const learning = el('div', 'settings-column');
+  learning.append(
+    settingsGroup('音乐与助学', musicSettingsEntry(), aiSettingsEntry(),
+      navRow('日语歌词标注', '按学习清单批量标注、校对和导出', { onPick: lyricListsPane })),
+    settingsGroup('学习默认值',
       navRow('译文语言', '', { value: langName(config.targetLang), onPick: langPane }),
-      navRow('语言默认值', '',
+      navRow('语言默认值', '按语言设置注音、译文与词性显示',
         { value: sourceLangs().length + ' 种', onPick: langsPane }),
-      navRow('字幕字号', '', { onPick: () => openFontSheet() }),
+      fonts,
       navRow('发音设置', '', { onPick: () => openPronunciationSheet() }),
       navRow('视频设置', '', { onPick: () => openVideoSheet() }),
+    ),
+    settingsGroup('外观',
       segRow('主题', '', () => settings.theme, (v) => setSetting('theme', v), THEMES),
     ),
-    sectionTitle('数据管理'),
-    group(
-      navRow('导出数据', '', { onPick: openBackupExport }),
-      navRow('导入数据', '', { onPick: openBackupImport }),
-      missingFilesRow,
-      navRow('存储明细', '', { onPick: dataPane }),
-      actionRow('清空模型缓存', '',
-        { danger: true, onPick: wipeAll }),
-    ),
-    sectionTitle('系统'),
-    group(
-      navRow('分析后端', '', { value: baseLabel(), onPick: apiPane }),
+  );
+  const system = el('div', 'settings-column');
+  system.append(
+    settingsGroup('服务与工作台',
+      svc,
       switchRow('实验性功能', '启用音频提取与语音转录工作台',
         () => experimentsEnabled(), (v) => setConfig({ experimental: v })),
-      svc,
+      experimentsEnabled() && navRow('转录接口配置', '语音识别模型、API Key 与输出格式', {
+        onPick: async event => {
+          const trigger = event.currentTarget;
+          await ensureWorkbench();
+          if (currentView !== 'viewSet' || !trigger.isConnected) return;
+          if (workbench) workbench.openOptions(trigger);
+          else toast('无法加载转录配置，请重试');
+        },
+      }),
+    ),
+    settingsGroup('数据管理',
+      navRow('导出数据', '备份学习记录、标注和偏好', { onPick: openBackupExport }),
+      navRow('导入数据', '从备份恢复', { onPick: openBackupImport }),
+      missingFilesRow,
+      navRow('存储明细', '', { onPick: dataPane }),
+      actionRow('清空模型缓存', '只清除译文、词卡和讲解缓存',
+        { danger: true, onPick: wipeAll }),
+    ),
+    settingsGroup('关于 UtaLoop',
+      windows && navRow('检查更新', '', { href: windows.updatePath }),
+      windows && infoRow('Windows 应用版本', windows.version),
+      nativeApp() && navRow('检查更新', '', { onPick: () => nativeApp().checkUpdates() }),
+      nativeApp() && navRow('开发人员选项', '', { onPick: () => nativeApp().settings() }),
       infoRow('前端版本', FRONTEND_VERSION),
       ver,
       infoRow('数据存储', isDegraded() ? '仅本次会话' : '本地存储'),
     ),
   );
-
-  if (nativeApp()) box.append(group(
-    navRow('检查更新', '', { onPick: () => nativeApp().checkUpdates() }),
-    navRow('开发人员选项', '', { onPick: () => nativeApp().settings() }),
-  ));
+  box.append(learning, system);
+  filterSettings();
   if (focusLabel) {
-    [...box.querySelectorAll('.row-nav')].find((row) => row.querySelector('.row-label b')?.textContent === focusLabel)
-      ?.focus({ preventScroll: true });
+    const row = [...box.querySelectorAll('.row')].find(row => row.querySelector('.row-label b')?.textContent === focusLabel);
+    (row?.matches('.row-nav') ? row : row?.querySelector('button'))?.focus({ preventScroll: true });
   }
 
   //  探活不带 probe: 只要知道通不通, 不用让后端把六个分词器全 import 一遍。
@@ -642,6 +713,17 @@ function paintSettings() {
     ver.setValue(r.version || '未知');
     if (r.languages) mergeCatalog(r.languages);
   }, () => svc.setValue('未连接'));
+}
+
+function lyricListsPane() {
+  const body = el('div', 'pane');
+  body.append(
+    el('p', 'pane-note', '单首歌的假名和唱法可在「练唱设置 → 日语歌词标注」里校正。'),
+    sectionTitle('选择批量标注的清单'),
+    group(...Object.entries(studyLists).map(([key, label]) =>
+      navRow(label, '', { href: 'music.html#' + key + '?batch=lyrics' }))),
+  );
+  openSheet('日语歌词标注', body);
 }
 
 async function wipeAll() {
@@ -766,7 +848,7 @@ function langFeaturePane(code) {
       },
     })),
   );
-  openSheet(spec.name + ' · 显示默认值', body, { cls: 'sheet-tall', onClose: langsPane });
+  openSheet(spec.name + ' · 显示默认值', body, { cls: 'sheet-tall', onBack: langsPane });
 }
 
 /** 接口地址 / 密钥 / 模型 + 连通性自检. */
@@ -824,7 +906,11 @@ function boot() {
   loadConfig();
   initSettings(() => {});
   syncExperiments();
-  onConfigChange((_cfg, patch) => { if ('experimental' in patch) syncExperiments(); });
+  onConfigChange((_cfg, patch) => {
+    if (!('experimental' in patch)) return;
+    syncExperiments();
+    if (currentView === 'viewSet') paintSettings();
+  });
   const hash = (location.hash || '').replace('#', '').toLowerCase();
   const start = ['set', 'restore', 'model'].includes(hash) ? 'viewSet'
     : hash === 'workbench' ? 'viewWorkbench' : hash === 'favorites' ? 'viewFavorites' : 'viewHome';

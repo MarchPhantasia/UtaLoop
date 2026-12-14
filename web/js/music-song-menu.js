@@ -1,13 +1,14 @@
 import { checkpointTime } from './music-study.js';
 import { fmtTime } from './util.js';
 
-export function createSongMenu(popup, { viewport, results, getStudy, onOpen, onMark, onError }) {
+export function createSongMenu(popup, { viewport, results, getStudy, onOpen, onDownload, onMark, onError }) {
   const document = popup.ownerDocument;
   const window = document.defaultView;
   const menu = popup.querySelector('[role="menu"]');
   const options = [...menu.querySelectorAll('button')];
   const marks = menu.querySelectorAll('[role="menuitemradio"]');
   const resume = menu.querySelector('[value="resume"]');
+  const download = menu.querySelector('[value="download"]');
   const reset = menu.querySelector('[value=""]');
   const feedback = popup.querySelector('[role="status"]');
   const saving = new Set();
@@ -81,6 +82,7 @@ export function createSongMenu(popup, { viewport, results, getStudy, onOpen, onM
     const study = getStudy(song);
     for (const option of marks) option.setAttribute('aria-checked', String(option.value === study?.state));
     reset.hidden = !study?.state;
+    download.hidden = !onDownload || !/^[1-9]\d{0,19}$/.test(song.id) || !!(song.track && song.track !== 'netease-' + song.id);
     const time = checkpointTime(study);
     resume.hidden = time === null;
     if (time !== null) resume.querySelector('span').textContent = '从 ' + fmtTime(time) + ' 继续';
@@ -139,6 +141,11 @@ export function createSongMenu(popup, { viewport, results, getStudy, onOpen, onM
     const { anchor, song, selection } = active;
     const key = anchor.dataset.key;
     if (saving.has(key)) return;
+    if (option === download) {
+      close(true);
+      onDownload(song);
+      return;
+    }
     if (option.value === 'open' || option === resume) {
       close(true);
       onOpen(song, option === resume, selection);

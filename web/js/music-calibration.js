@@ -4,6 +4,7 @@ import { annotateLyricDictionary, reviewLyricsWithModel, unverifiedLyricLines } 
 import { group, actionRow, button, buttonBar, inputField, segRow } from './rows.js';
 import { openSheet, closeSheet } from './sheet.js';
 import { llmReady } from './config.js';
+import { aiSettingsEntry } from './ai-settings.js';
 import { el, toast } from './util.js';
 import { errorMessage } from './errors.js';
 
@@ -28,6 +29,7 @@ export function annotationSheet(id, data, index, onSaved, { onBack, setBusy }) {
 
   async function run(task) {
     setBusy(true);
+    onBack = null;
     closeSheet();
     try {
       const message = await task();
@@ -53,8 +55,12 @@ export function annotationSheet(id, data, index, onSaved, { onBack, setBusy }) {
       }) : toast('请先在「设置 → AI 助学」配置接口与模型') })
   );
   const body = el('div');
+  if (!llmReady()) body.append(aiSettingsEntry({
+    onBack: () => annotationSheet(id, data, index, onSaved, { onBack, setBusy }),
+  }));
   body.append(options, feedback);
-  openSheet('日语歌词标注', body, { actions: [button('返回', { glyph: 'i-back', onPick: onBack })],
+  openSheet('日语歌词标注', body, { actions: [button('返回', { glyph: 'i-back', onPick: closeSheet })],
+    onBack: () => onBack?.(),
     onClose: () => { closed = true; job?.abort(); lifecycle.abort(); } });
   window.addEventListener('pagehide', () => job?.abort(), { signal: lifecycle.signal });
 

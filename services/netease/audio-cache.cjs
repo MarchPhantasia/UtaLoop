@@ -233,6 +233,33 @@ function mediaFormat(response, url) {
   return Object.keys(formats).find(ext => formats[ext] === mime);
 }
 
+// Downloads never reuse playback tickets or cached songs. Only proxy complete
+// responses, with a known size so clients can detect a broken transfer.
+async function serveDownload(res, { url, size, cover }, fetchSource) {
+  const source = new URL(url);
+  if (!providerAudio(source)) throw Error('下载地址无效');
+  if (res.destroyed) return;
+  const abort = new AbortController();
+  res.once('close', () => abort.abort());
+  const response = await fetchProviderAudio(fetchSource, source, {
+    redirect: 'manual', headers: { 'Accept-Encoding': 'identity' },
+    signal: AbortSignal.any([abort.signal, AbortSignal.timeout(300000)]),
+  }, true);
+  const headers = response.headers;
+  const mime = headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  const type = cover ? (['image/jpeg', 'image/png', 'image/webp'].includes(mime) && mime)
+    : formats[mediaFormat(response, source)];
+  const length = Number(headers.get('content-length') ?? size);
+  if (!response.body || response.status !== 200 || !type || headers.has('content-range')
+      || !Number.isSafeInteger(length) || length <= 0 || (size && length !== Number(size))
+      || (headers.has('content-encoding') && headers.get('content-encoding') !== 'identity')) {
+    await response.body?.cancel().catch(() => {});
+    throw Error('未取得完整文件，请重试');
+  }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': length, 'X-Content-Type-Options': 'nosniff' });
+  await pipeline(Readable.fromWeb(response.body), res);
+}
+
 function startEnd(range, size) {
   if (!range) return { start: 0, end: size - 1 };
   const match = /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -357,4 +384,4 @@ function createDesktopAudio(installPath, {
   } };
 }
 
-module.exports = { createDesktopAudio };
+module.exports = { createDesktopAudio, serveDownload };

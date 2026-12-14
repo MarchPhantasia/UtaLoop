@@ -185,7 +185,7 @@ class RangeHandler(SimpleHTTPRequestHandler):
             self.send_error(403)
             return
         actions = {"account", "qr", "poll", "logout", "retention", "search", "likes", "folders",
-                   "playlist", "lyrics", "source", "artwork"} | _MUSIC_CACHE_ACTIONS
+                   "playlist", "lyrics", "source", "artwork", "download"} | _MUSIC_CACHE_ACTIONS
         action = self.path.removeprefix("/music/")
         length = self.headers.get("Content-Length", "")
         if action not in actions or not length.isdigit() or not 0 < int(length) <= 4096:
@@ -201,6 +201,19 @@ class RangeHandler(SimpleHTTPRequestHandler):
                             {"Content-Type": "application/json", "X-UtaLoop": self.music_bridge,
                              "Cookie": self.headers.get("Cookie", "")})
             upstream = service.getresponse()
+            if action == "download" and upstream.status == 200:
+                self.send_response(200)
+                for name in ("Set-Cookie", "Content-Type", "Content-Length"):
+                    if (value := upstream.getheader(name)) is not None:
+                        self.send_header(name, value)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    while chunk := upstream.read1(64 * 1024):
+                        self.wfile.write(chunk)
+                except (OSError, HTTPException):
+                    self.close_connection = True
+                return
             data = upstream.read()
             self.send_response(upstream.status)
             cookie = upstream.getheader("Set-Cookie")

@@ -645,7 +645,8 @@ body.video-rotated {
 .video-gesture-hint { z-index: 4; top: 24%; }
 .has-video .reader { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .studio-brand { display: none; }
-.studio .studio-brand { display: block; flex: 1; font: 720 19px/1 var(--font-ui); letter-spacing: -.055em; }
+.studio .studio-brand { display: flex; align-items: center; gap: 8px; flex: 1; font: 750 21px/1 var(--font-ui); letter-spacing: -.06em; }
+@media (max-width: 520px) { .studio-brand .brand-mark { display: none; } }
 .studio .tb-title { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
 .studio .topbar { position: relative; z-index: 2; padding-inline: 8px; }
 #btnDisplay span { display: none; }
@@ -708,7 +709,7 @@ body.video-rotated {
 .studio .playback-content { grid-template-rows: auto minmax(0, 1fr); }
 .song-summary { display: flex; align-items: center; gap: 16px; padding: 12px 20px 16px; min-width: 0; }
 .sleeve { width: 72px; aspect-ratio: 1; flex: none; position: relative; overflow: hidden; border-radius: 12px;
-  background: radial-gradient(circle at 35% 26%, #faf2d9 0%, transparent 46%), linear-gradient(145deg,#e1d7ed,#9ab7e1 65%,#738dba);
+  background: radial-gradient(circle at 35% 26%, #fff0c4 0%, transparent 46%), linear-gradient(145deg,#ffba8a,#db6a40 65%,#822f19);
   box-shadow: 0 5px 14px #253e6415; }
 .sleeve::before { content: ""; position: absolute; inset: 18%; border-radius: 50%;
   background: repeating-radial-gradient(circle,transparent 0 4px,#ffffff60 5px 6px); }
@@ -807,7 +808,7 @@ input.speed-slider:focus-visible {
   .speed-presets .seg:hover:not([aria-pressed=true]) { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
   .pitch-controls button:hover:enabled { background: var(--accent-soft); }
 }
-.studio .reader { background: var(--sheet); border-radius: 18px; padding: 0 8px; margin-inline: 8px; }
+.studio .reader { --radius-card: 14px; background: var(--sheet); border-radius: 18px; padding: 0 8px; margin-inline: 8px; }
 .studio .reader .s { padding-top: calc(var(--s-pad-y) + var(--s-time-pad, 21px)); }
 .studio .reader .s[data-time]::after {
   content: attr(data-time); position: absolute; top: var(--s-pad-y); left: calc(var(--s-pad-x) + var(--chip-px));
@@ -1031,7 +1032,7 @@ body:has(.app.studio) .probe .s { padding-top: calc(var(--s-pad-y) + var(--s-tim
   .studio .song-caption { padding: 20px 2px; }
   .studio .song-caption h2 { font-size: clamp(24px,2.4vw,34px); display: block; }
   .studio .song-caption p { white-space: normal; margin-top: 10px; }
-  .studio .reader { margin: 0; padding: 0 18px; border: 1px solid var(--line); border-radius: 22px; }
+  .studio .reader { margin: 16px 0 0; padding: 0 18px; border: 1px solid var(--line); border-radius: 18px; }
   .studio .player {
     margin: 9px 0 calc(16px + var(--safe-b));
     margin-inline-start: calc(var(--studio-sidebar) + var(--studio-gap));

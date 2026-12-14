@@ -1,10 +1,12 @@
-import { music, musicQuality, saveMusicQuality, MUSIC_QUALITIES } from './music-api.js';
+import { music } from './music-api.js';
 import { LYRIC_ALIGNMENT_VERSION, upgradeSongLyrics } from './music-lyrics.js';
 import { patchTrack, trackData } from './library.js';
 import { updateRecord } from './store.js';
 import { showCover } from './music-art.js';
 import { initSettings } from './settings.js';
-import { llmReady, loadConfig } from './config.js';
+import { openMusicSettings } from './music-settings.js';
+import { openAISettings } from './ai-settings.js';
+import { closeSheet, sheetOpen } from './sheet.js';
 import { enterView } from './motion.js';
 
 import { mountMusicList } from './music-list.js';
@@ -13,16 +15,17 @@ import { checkpointTime, studyKey, studyListRows, studyLists, studyRecords, upda
 import { addPlaybackSource } from './music-queue.js';
 import { ensureSongTrack } from './music-tracks.js';
 import { createSongMenu } from './music-song-menu.js';
+import { openSongDownload } from './song-download.js';
 import { mountMusicPractice } from './music-practice.js';
 import { nativeApp } from './native.js';
 import { backWithFallback, writeHistory } from './navigation.js';
-import { debounce, fmtSize, fmtTime, icon, toast } from './util.js';
+import { debounce, fmtTime, icon, toast } from './util.js';
 
 initSettings();
 const practice = nativeApp() ? null : mountMusicPractice(refreshPracticeLibrary);
 
 const $ = id => document.getElementById(id);
-let account, accountRequest, request, loginRequest, timer, viewRequest, refreshStudyList, renderedHash;
+let account, accountRequest, request, viewRequest, refreshStudyList, renderedHash;
 let openingSong;
 let loginError = '';
 let studies = new Map();
@@ -40,65 +43,19 @@ function loadFeedback(id, message = '', retry = null) {
   button.hidden = !retry;
   box.hidden = !message;
 }
-const preference = 'utaloop.music.retention';
-const modeChoices = [...$('retention').querySelectorAll('input')];
-let mode = '30d', hasLogin = false, checked = false;
-try {
-  const saved = localStorage.getItem(preference);
-  if (modeChoices.some(input => input.value === saved)) mode = saved;
-} catch { /* Browser preferences may be disabled. */ }
-
-function renderRetention() {
-  for (const input of modeChoices) input.checked = input.value === mode;
-  const signedIn = !!account && hasLogin;
-  $('account-profile').hidden = !signedIn;
-  $('account-profile').textContent = signedIn ? account.name : '';
-  $('account').hidden = signedIn;
-  $('privacy-account').textContent = account ? account.name
-    : hasLogin ? '等待验证' : checked ? '未登录' : '等待连接';
-  $('retention-description').textContent = {
-    session: '仅在本次运行期间保留登录。重启本地音乐服务后，需要重新扫码。',
-    '30d': '登录在本机加密保存 30 天。期间更新项目，可在原浏览器继续使用。',
-    long: '在本机加密保存，使用时自动延长。约一年未使用后，需要重新扫码。'
-  }[mode];
-  $('forget').hidden = !hasLogin;
-}
-function rememberMode() {
-  try { localStorage.setItem(preference, mode); } catch { /* Current selection still applies. */ }
-}
-$('retention').onchange = async event => {
-  const choice = event.target.value;
-  const hadFocus = document.activeElement === event.target;
-  $('retention-status').textContent = '正在保存…';
-  $('retention').disabled = true;
-  $('account').disabled = true;
-  try {
-    const active = await music('retention', { mode: choice });
-    hasLogin = !!active;
-    mode = active || choice;
-    rememberMode();
-    $('retention-status').textContent = active ? '已应用到当前登录。' : '已设为下次扫码的保存方式。';
-  } catch (error) { $('retention-status').textContent = error.message; }
-  finally {
-    renderRetention(); $('retention').disabled = false; $('account').disabled = false;
-    if (hadFocus && $('privacy').open && document.activeElement === document.body)
-      modeChoices.find(input => input.checked)?.focus();
-  }
-};
-
-function stopLogin() {
-  clearTimeout(timer);
-  loginRequest?.abort();
-  $('login').hidden = true;
-  $('retention').disabled = !checked;
+let hasLogin = false;
+function paintAccount() {
+  $('account-profile').hidden = !account;
+  $('account-profile').textContent = account?.name || '';
+  $('account').hidden = !!account;
+  $('account').textContent = loginError ? '重试登录状态' : '扫码登录';
 }
 async function profile(signal) {
   const result = await music('account', {}, signal);
   signal.throwIfAborted();
   account = result;
   hasLogin = !!account;
-  renderRetention();
-  $('account').textContent = '扫码登录';
+  paintAccount();
 }
 async function loadLibraryPage(action, input, signal) {
   try {
@@ -113,38 +70,6 @@ async function loadLibraryPage(action, input, signal) {
     throw Error('网易云音乐登录已失效，请重新扫码。');
   }
 }
-async function login() {
-  stopLogin();
-  loginRequest = new AbortController();
-  const { signal } = loginRequest;
-  try {
-    $('login').hidden = false;
-    $('retention').disabled = true;
-    enterView($('login'), 'up');
-    $('qr').hidden = true;
-    $('scan').textContent = '正在获取二维码…';
-    $('qr').src = await music('qr', { mode }, signal);
-    $('qr').hidden = false;
-    enterView($('qr'), 'fade');
-    $('scan').textContent = '请在手机上确认登录';
-    async function poll() {
-      try {
-        if (document.hidden) { timer = setTimeout(poll, 2500); return; }
-        const code = await music('poll', {}, signal);
-        if (code === 803) {
-          stopLogin();
-          await refreshAccountView();
-          return;
-        }
-        if (code === 800) throw Error('二维码已过期，请重新点击扫码登录');
-        $('scan').textContent = code === 802 ? '已扫码，等待手机确认' : '等待扫码';
-        timer = setTimeout(poll, 2200);
-      } catch (e) { if (!signal.aborted) $('scan').textContent = e.message; }
-    }
-    timer = setTimeout(poll, 1500);
-  } catch (e) { if (!signal.aborted) $('scan').textContent = e.message; }
-}
-
 async function loadSongLyrics(song, signal) {
   const { id, lang } = await ensureSongTrack(song, signal);
   const data = await trackData(id);
@@ -219,6 +144,10 @@ function counts() {
 }
 async function refreshPracticeLibrary() {
   initSettings();
+  const previous = account?.uid;
+  void restore().then(ready => {
+    if (ready && account?.uid !== previous && accountViews.has(route().type)) void render();
+  });
   const view = viewRequest;
   try {
     const rows = await studyRecords();
@@ -248,6 +177,7 @@ const songMenu = createSongMenu($('song-popup'), {
   results: $('results'),
   getStudy: song => studies.get(studyKey(song)),
   onOpen: openSong,
+  onDownload: openSongDownload,
   onError: status,
   async onMark(song, state) {
     const key = studyKey(song);
@@ -450,13 +380,21 @@ function saveMusicScroll(top) {
 async function render() {
   songMenu.close();
   refreshStudyList = undefined;
+  const { type, params } = route();
+  const batch = localTabs.has(type) && params.get('batch') === 'lyrics';
+  if (batch) {
+    const url = new URL(location.href);
+    params.delete('batch');
+    url.hash = hashFor(type, params);
+    writeHistory('replaceState', history.state, url);
+  }
   const currentHash = location.hash;
   const changedRoute = renderedHash !== currentHash;
   if (changedRoute) request?.abort();
   renderedHash = currentHash;
   viewRequest?.abort();
   viewRequest = new AbortController();
-  const signal = viewRequest.signal, { type, params } = route();
+  const signal = viewRequest.signal;
   const remember = debounce(top => {
     if (!signal.aborted && location.hash === currentHash) saveMusicScroll(top);
   }, 240);
@@ -519,6 +457,7 @@ async function render() {
     if (signal.aborted) return;
     if (rows) { studies = new Map(rows.map(row => [row.track, row])); counts(); }
     $('batch-lyrics').hidden = !local;
+    if (batch) $('batch-lyrics').click();
     if (!type) return;
     if (searching && !query) { status('输入歌名或歌手名开始搜索。'); return; }
     if (accountViews.has(type) && !account) {
@@ -620,140 +559,21 @@ $('back').onclick = () => {
 $('authenticate').onclick = () => $('account').click();
 $('search-home').onclick = () => $('back').click();
 
-const qualityOptions = Object.entries(MUSIC_QUALITIES).map(([value, text]) => {
-  const label = element('label');
-  const radio = element('input');
-  radio.type = 'radio'; radio.name = 'music-quality'; radio.value = value;
-  label.append(radio, text);
-  $('quality-options').append(label);
-  return radio;
-});
-function renderMusicQuality() {
-  const selected = musicQuality();
-  for (const radio of qualityOptions) radio.checked = radio.value === selected;
+function accountSettings(signIn = false) {
+  openMusicSettings({ signIn, onSession: refreshAccountView });
 }
-$('quality-options').addEventListener('change', event => {
-  const saved = saveMusicQuality(event.target.value);
-  if (!saved) renderMusicQuality();
-  $('quality-status').textContent = saved ? '' : '无法保存音质设置。';
-});
-
-let cacheBusy = false, cacheRevision = 0, cacheRefresh;
-async function updateSongCache(action = 'cache-info', limitMiB) {
-  if (cacheBusy) return;
-  clearTimeout(cacheRefresh);
-  const revision = ++cacheRevision;
-  const change = action !== 'cache-info';
-  const message = $('song-cache-message');
-  const controls = ['song-cache-limit', 'song-cache-save', 'song-cache-clear'].map($);
-  if (change) {
-    cacheBusy = true;
-    controls.forEach(control => { control.disabled = true; });
-    message.textContent = '正在更新歌曲缓存…';
-  }
-  try {
-    const data = await music(action, limitMiB === undefined ? {} : { limitMiB });
-    if (revision !== cacheRevision || !$('privacy').open) return;
-    $('song-cache').hidden = !data;
-    if (!data) return;
-    $('song-cache-location').textContent = data.directory;
-    $('song-cache-form').hidden = !data.available;
-    $('song-cache-size').textContent = data.available ? fmtSize(data.usedBytes) + ' 已用' : '';
-    if (!data.available) {
-      message.textContent = '歌曲缓存不可用。请检查缓存目录的写入权限。';
-      return;
-    }
-    if (change || !$('song-cache-limit').value) $('song-cache-limit').value = String(data.limitMiB);
-    message.textContent = data.pendingBytes ? fmtSize(data.pendingBytes) + ' 正在占用，释放后清理。'
-      : action === 'cache-clear' ? '歌曲缓存已清空。' : action === 'cache-limit' ? '容量上限已更新。' : '';
-    if (data.pendingBytes) cacheRefresh = setTimeout(() => {
-      if ($('privacy').open) void updateSongCache();
-    }, 2500);
-  } catch (error) {
-    if (revision === cacheRevision && $('privacy').open && change) message.textContent = error.message;
-  } finally {
-    if (change) {
-      cacheBusy = false;
-      controls.forEach(control => { control.disabled = false; });
-    }
-  }
-}
-
-$('song-cache-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const input = $('song-cache-limit'), value = input.value.trim();
-  const limit = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(limit * 1024 * 1024)) {
-    input.setAttribute('aria-invalid', 'true');
-    $('song-cache-message').textContent = '请输入大于或等于 0 的整数。';
-    input.focus();
-    return;
-  }
-  input.removeAttribute('aria-invalid');
-  void updateSongCache('cache-limit', limit);
-});
-$('song-cache-clear').onclick = () => void updateSongCache('cache-clear');
-$('privacy').addEventListener('close', () => clearTimeout(cacheRefresh));
-
-let privacyTrigger;
-function openPrivacy(trigger) {
-  privacyTrigger = trigger;
-  loadConfig();
-  $('model-status').textContent = llmReady() ? '已配置' : '未配置';
-  renderMusicQuality();
-  $('quality-status').textContent = '';
-  renderRetention();
-  $('retention-status').textContent = loginError;
-  $('privacy').showModal();
-  $('song-cache-limit').value = '';
-  void updateSongCache();
-}
-let closingPrivacy = false;
-async function closePrivacy() {
-  const sheet = $('privacy');
-  if (!sheet.open || closingPrivacy) return;
-  closingPrivacy = true;
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    await sheet.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(16px)' }],
-      { duration: 130, easing: 'ease-in' }).finished.catch(() => {});
-  }
-  sheet.close(); closingPrivacy = false;
-  privacyTrigger?.focus({ preventScroll: true });
-}
-$('settings').onclick = () => openPrivacy($('settings'));
-$('privacy').querySelector('.model-link').addEventListener('click', (event) => {
-  if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) $('privacy').close();
-});
-$('privacy-close').onclick = $('privacy-done').onclick = closePrivacy;
-$('privacy').addEventListener('cancel', event => { event.preventDefault(); void closePrivacy(); });
-$('privacy').addEventListener('click', event => {
-  if (event.target !== $('privacy')) return;
-  const box = $('privacy').getBoundingClientRect();
-  if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) void closePrivacy();
-});
+$('settings').onclick = $('account-profile').onclick = () => accountSettings();
+$('music-ai').onclick = () => openAISettings();
 window.addEventListener('hashchange', event => {
   if (new URL(event.newURL).hash !== location.hash) return;
   const parent = new URL(event.oldURL).hash;
   if (!history.state) writeHistory('replaceState', { musicParent: parent });
-  stopLogin();
+  if (sheetOpen()) closeSheet();
   if (renderedHash !== location.hash) void render();
 });
-$('account').onclick = async () => {
-  if (!checked || (hasLogin && !account)) return refreshAccountView();
-  if (!hasLogin) return login();
-};
-$('forget').onclick = async () => {
-  $('forget').disabled = true;
-  try {
-    await music('logout'); await restore();
-    $('retention-status').textContent = '本机登录已清除。';
-    if (location.hash) location.hash = ''; else await render();
-  } catch (e) { $('retention-status').textContent = e.message; }
-  finally { $('forget').disabled = false; }
-};
-$('cancel').onclick = stopLogin;
+$('account').onclick = () => loginError ? refreshAccountView() : accountSettings(true);
 window.addEventListener('pagehide', () => {
-  stopLogin(); songMenu.close(); accountRequest?.abort(); request?.abort(); viewRequest?.abort();
+  songMenu.close(); accountRequest?.abort(); request?.abort(); viewRequest?.abort();
 });
 
 async function restore() {
@@ -761,30 +581,22 @@ async function restore() {
   const job = accountRequest = new AbortController();
   const { signal } = job;
   $('account').disabled = true;
-  $('retention').disabled = true;
   loginError = '';
   try {
     const active = await music('retention', {}, signal);
     signal.throwIfAborted();
-    checked = true;
     hasLogin = !!active;
-    if (active) { mode = active; rememberMode(); }
-    renderRetention();
     if (hasLogin) await profile(signal);
-    else {
-      account = null;
-      renderRetention();
-      $('account').textContent = '扫码登录';
-    }
+    else account = null;
   } catch (error) {
     if (signal.aborted) return false;
     loginError = error.message;
-    $('account').textContent = '重试登录状态';
+    account = null;
   } finally {
     if (accountRequest === job) {
       accountRequest = null;
       $('account').disabled = false;
-      $('retention').disabled = !checked;
+      paintAccount();
     }
   }
   return !signal.aborted;
@@ -796,7 +608,6 @@ function refreshView() {
   void render();
   void refreshAccountView();
 }
-renderRetention();
 refreshView();
 window.addEventListener('pageshow', e => {
   if (e.persisted) refreshView();

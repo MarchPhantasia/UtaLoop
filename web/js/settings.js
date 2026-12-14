@@ -10,6 +10,7 @@ import { normalizeVideo, videoOverrides } from './video-config.js';
 import { normalizePronunciation, normalizeTtsCalibration, TTS_CALIBRATION_DEFAULT } from './pronunciation-config.js';
 
 const KEY = 'linguatrack.settings.v1';
+export const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']];
 
 export const FONT_SIZE_MIN = 8;
 export const FONT_SIZE_MAX = 64;
@@ -188,7 +189,7 @@ export function applyTheme() {
   const root = document.documentElement;
   root.dataset.theme = dark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = dark ? '#29323e' : '#f6f8fc';
+  if (meta) meta.content = dark ? '#1c1c1e' : '#faf9f6';
 }
 
 export function applyAll() {

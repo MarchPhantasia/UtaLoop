@@ -137,13 +137,14 @@ export function mountWorkbench(root, { onImport = () => {} } = {}) {
 
   const asrCard = card('03 / 语音转录');
   const options = el('div', 'pane workbench-options');
-  const optionsButton = button('', { onPick: () => {
+  function openOptions(trigger) {
     openSheet('转录接口配置', options, { cls: 'sheet-tall', onClose: () => {
       optionsOpen = false; optionsButton.setAttribute('aria-expanded', 'false');
-      if (!disposed) { update(); optionsButton.focus(); }
+      if (!disposed) { update(); trigger.focus({ preventScroll: true }); }
     } });
     optionsOpen = true; optionsButton.setAttribute('aria-expanded', 'true');
-  } });
+  }
+  const optionsButton = button('', { onPick: () => openOptions(optionsButton) });
   optionsButton.className = 'workbench-entry'; optionsButton.setAttribute('aria-label', '转录接口配置');
   const settingsCopy = el('span', 'workbench-entry-copy');
   const settingsHint = el('span', null, '接口、模型与输出格式');
@@ -428,7 +429,7 @@ export function mountWorkbench(root, { onImport = () => {} } = {}) {
   root.replaceChildren(videoCard, proxyCard, asrCard);
   validateParams(false);
   refreshTargets();
-  return { dispose() {
+  return { openOptions, dispose() {
     disposed = true; conversion?.abort(); request?.abort(); preview.pause(); preview.removeAttribute('src'); preview.load();
     if (optionsOpen || targetOpen) closeSheet();
     options.remove();

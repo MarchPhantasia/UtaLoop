@@ -222,7 +222,7 @@ export function setupVideoPip({ video, stage, app, engine, releaseLandscape, onL
       style.textContent = css;
       doc.head.appendChild(style);
     } else {   // 取不到就退回外链, 至少 base.css 的变量还在
-      for (const href of ['css/typography.css', 'css/base.css', 'css/video-pip.css']) {
+      for (const href of ['css/typography.css', 'css/theme.css', 'css/base.css', 'css/video-pip.css']) {
         const link = doc.createElement('link');
         link.rel = 'stylesheet';
         link.href = new URL(href, document.baseURI).href;

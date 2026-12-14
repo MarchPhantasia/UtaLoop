@@ -15,12 +15,13 @@ import { el, icon } from './util.js';
 import { openSheet } from './sheet.js';
 import { group, infoRow, navRow, sectionTitle, segRow, switchRow } from './rows.js';
 import { normalizePlaybackRate, PLAYBACK_RATE_MAX, PLAYBACK_RATE_MIN, PLAYBACK_RATE_STEP,
-  setSetting, settings } from './settings.js';
+  setSetting, settings, THEMES } from './settings.js';
 import { openFontSheet } from './font-settings.js';
 import { openPronunciationSheet } from './pronunciation-settings.js';
 import { setTrackCfg, SONG_PITCH_LIMIT, trackCfg } from './trackcfg.js';
 import { openVideoSheet } from './video-settings.js';
 import { aiSettingsEntry } from './ai-settings.js';
+import { musicSettingsEntry } from './music-settings.js';
 import { TARGET_LANGS } from './config.js';
 import { featureText } from './langs.js';
 import { favoriteButton } from './favorite-button.js';
@@ -29,7 +30,6 @@ import { cachedTranslation } from './translate.js';
 import { sentenceAnalyzed } from './subtitle-edit.js';
 
 const RATES = [PLAYBACK_RATE_MIN, 0.75, 1, 1.25, 1.5, PLAYBACK_RATE_MAX];
-const THEMES = [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']];
 
 /** 词性图例: 只加 `p-<tag>` 类, 颜色由 reader.css 里的 --pc 决定. */
 function legendCard(track) {
@@ -56,9 +56,13 @@ function legendCard(track) {
  */
 export function openTrackSheet(track, options = {}) {
   const { translator, video, playback, onCalibrate, onSubtitles } = options;
-  const onBack = () => openTrackSheet(track, options);
+  let scrollTop = 0;
+  const onBack = () => {
+    const parent = openTrackSheet(track, options);
+    parent.body.scrollTop = scrollTop;
+  };
   const body = document.createDocumentFragment();
-  body.append(aiSettingsEntry({ onBack }));
+  const lyrics = !video && track.raw?.sourceLyrics;
   const playbackSlot = playback ? el('div') : null;
   if (playbackSlot) body.append(sectionTitle('播放'), playbackSlot);
   if (video) {
@@ -70,9 +74,11 @@ export function openTrackSheet(track, options = {}) {
 
   // tr 先出现 (紧跟译文语言), 然后是这门语言的注音/转写层, 最后是词性与点词
   const keys = ['tr', ...track.layerOrder, 'pos', 'card'].filter((k) => track.supports(k));
-  const lyrics = !video && track.raw?.sourceLyrics;
   const rows = [navRow(lyrics ? '歌词字号' : '字幕字号', '',
     { onPick: () => openFontSheet({ track, video: !!video, onBack }) })];
+  if (onCalibrate) rows.push(navRow('日语歌词标注', '整首分词、AI 校对与手动唱法', {
+    onPick: (event) => onCalibrate(event.currentTarget, onBack),
+  }));
   for (const key of keys) {
     const [title, hint] = featureText(track.layers, key);
     rows.push(switchRow(title, video ? '' : hint, () => trackCfg[key], (v) => {
@@ -82,29 +88,28 @@ export function openTrackSheet(track, options = {}) {
     if (key === 'tr') rows.push(langRow);
   }
 
-  if (onCalibrate) rows.push(navRow('日语歌词标注', '整首分词、AI 校对与手动唱法', {
-    onPick: (event) => onCalibrate(event.currentTarget, onBack),
-  }));
   rows.push(navRow('发音设置', '', { onPick: () => openPronunciationSheet({ track, onBack }) }));
   if (onSubtitles) rows.push(navRow('字幕管理', '', { onPick: onSubtitles }));
-  body.append(sectionTitle(lyrics ? '歌词与注音' : video ? '当前视频' : '当前音频'), group(...rows));
-  body.append(group(infoRow('源语言', track.langName)));
+  body.append(sectionTitle(lyrics ? '当前歌曲 · 歌词与注音' : video ? '当前视频' : '当前音频'), group(...rows));
 
   const progress = translator ? infoRow('翻译进度', '—') : null;
-  if (progress) body.append(group(progress));
+  body.append(group(infoRow('源语言', track.langName), progress));
 
   body.append(
-    sectionTitle('全局'),
+    sectionTitle('全局设置 · 对所有曲目生效'),
+    aiSettingsEntry({ onBack }),
     group(
+      lyrics && musicSettingsEntry({ onBack }),
       segRow('主题', '', () => settings.theme, (v) => setSetting('theme', v), THEMES),
     ),
   );
   const legend = legendCard(track);
   if (legend) body.append(sectionTitle('图例'), legend);
   let unsubscribe;
-  openSheet(video ? '视频设置' : lyrics ? '练唱设置' : '音频配置', body, {
+  const view = openSheet(video ? '视频设置' : lyrics ? '练唱设置' : '音频配置', body, {
     cls: 'sheet-tall track-settings-sheet',
     onClose: () => {
+      scrollTop = view.body.scrollTop;
       if (playback) playback.parking.append(playback.node);
       unsubscribe?.();
     },
@@ -113,6 +118,7 @@ export function openTrackSheet(track, options = {}) {
   if (progress) unsubscribe = translator.onProgress((done, total) => {
     progress.setValue(total ? `${done} / ${total} 句` : '—');
   });
+  return view;
 }
 
 export function pitchLabel(semitones, units = false) {

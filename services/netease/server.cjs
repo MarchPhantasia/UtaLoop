@@ -2,7 +2,7 @@ const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { sessionStore, lifetime } = require('./session-store.cjs');
 const { applyCookies, sdkCookies } = require('./provider-cookies.cjs');
-const { createDesktopAudio } = require('./audio-cache.cjs');
+const { createDesktopAudio, serveDownload } = require('./audio-cache.cjs');
 
 // Private loopback service. The Web server forwards only same-origin JSON requests.
 const qrLifetime = 5 * 60_000;
@@ -20,6 +20,13 @@ class MusicRequestError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
+  }
+}
+
+function checkResponseCode(method, code) {
+  if (code === 429) throw new MusicRequestError(429, '请求过多，请稍后重试');
+  if (method === 'song_download_url_v1' && [301, 401, 403].includes(code)) {
+    throw new MusicRequestError(403, '当前账号无法下载这首歌，请检查登录状态和下载权限');
   }
 }
 
@@ -82,11 +89,12 @@ async function handle(api, action, input, session, desktopAudio, key) {
     try {
       response = await api[method]({ ...args, cookie: sdkCookies(sent) });
     } catch (error) {
-      if (error?.status === 429) throw new MusicRequestError(429, '请求过多，请稍后重试');
+      checkResponseCode(method, error?.status);
+      checkResponseCode(method, error?.body?.code);
       throw error;
     }
     const { body, cookie } = response;
-    if (body?.code === 429) throw new MusicRequestError(429, '请求过多，请稍后重试');
+    checkResponseCode(method, body?.code);
     if (body.code && body.code !== 200 && method !== 'login_qr_check') throw Error('音乐服务暂时无法完成请求');
     if (sent && session.saved) {
       const updated = applyCookies(session.cookie, sent, cookie);
@@ -241,6 +249,25 @@ async function handle(api, action, input, session, desktopAudio, key) {
     return Object.fromEntries(['lrc', 'yrc', 'tlyric', 'romalrc', 'ytlrc', 'yromalrc']
       .map(k => [k, data[k]?.lyric || '']));
   }
+  if (action === 'download') {
+    if (!/^[1-9]\d{0,19}$/.test(id)) throw new MusicRequestError(400, '无效的歌曲编号');
+    if (input.kind === 'cover') {
+      const { songs } = await call('song_detail', { ids: id });
+      const url = coverOf(songs?.find(song => String(song.id) === id));
+      if (!url) throw new MusicRequestError(404, '这首歌暂无可下载的封面');
+      return { url, cover: true };
+    }
+    if (input.kind !== 'audio' || !sourceLevels.has(input.level)) throw new MusicRequestError(400, '请选择有效的下载音质');
+    // Only the provider's download response can authorize this transfer.
+    const { data } = await call('song_download_url_v1', { id, level: input.level, crypto: 'weapi', timeout: 12000 });
+    const item = Array.isArray(data) ? data[0] : data;
+    if (!fullSource(item) || item.trialInfo
+        || (item.code != null && item.code !== 200) || (item.id != null && String(item.id) !== id)) {
+      throw new MusicRequestError(403, '当前账号无法下载此音质，可更换音质或单独保存歌词');
+    }
+    if (item.level && item.level !== input.level) throw new MusicRequestError(403, '所选音质暂不可下载，请更换音质');
+    return { url: item.url, size: item.size };
+  }
   if (action === 'source') {
     const hasLevel = Object.hasOwn(input, 'level');
     if (hasLevel && !sourceLevels.has(input.level)) throw new MusicRequestError(400, '请选择有效的播放音质');
@@ -265,7 +292,7 @@ async function handle(api, action, input, session, desktopAudio, key) {
   throw Error('未知操作');
 }
 
-function createMusicServer(api, vault = sessionStore(), now = Date.now, desktopAudio = null, bridge = '1') {
+function createMusicServer(api, vault = sessionStore(), now = Date.now, desktopAudio = null, bridge = '1', fetchSource = fetch) {
   const sessions = new Map();
   function prune() {
     for (const [key, s] of sessions) if (s.until <= now()) sessions.delete(key);
@@ -273,12 +300,12 @@ function createMusicServer(api, vault = sessionStore(), now = Date.now, desktopA
   }
   prune();
   const cleanup = setInterval(prune, 3600_000).unref();
-  const server = http.createServer((req, res) => serve(req, res, sessions, vault, api, now, desktopAudio, bridge));
+  const server = http.createServer((req, res) => serve(req, res, sessions, vault, api, now, desktopAudio, bridge, fetchSource));
   server.once('close', () => clearInterval(cleanup));
   return server;
 }
 
-async function serve(req, res, sessions, vault, api, now, desktopAudio, bridge) {
+async function serve(req, res, sessions, vault, api, now, desktopAudio, bridge, fetchSource) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.headers.host !== '127.0.0.1:' + req.socket.localPort || req.headers['x-utaloop'] !== bridge) {
     res.writeHead(403).end('{}'); return;
@@ -356,8 +383,13 @@ async function serve(req, res, sessions, vault, api, now, desktopAudio, bridge) 
         session.dirty = false;
       }
     }
+    if (req.url === '/download') {
+      await serveDownload(res, data, fetchSource);
+      return;
+    }
     res.end(JSON.stringify({ data }));
   } catch (err) {
+    if (res.headersSent || res.destroyed) { res.destroy(); return; }
     res.writeHead(err instanceof MusicRequestError ? err.status : 502)
       .end(JSON.stringify({ error: /^[\u3400-\u9fff]/.test(err.message || '') ? err.message : '音乐服务请求失败，请重试' }));
   }
